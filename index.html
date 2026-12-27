@@ -45,7 +45,7 @@
                 auth = firebase.auth();
             }
         } catch (e) {
-            console.error("Error al inicializar Firebase:", e);
+            console.error("Error al inicializar Base de datos:", e);
         }
     </script>
 
@@ -145,7 +145,7 @@
                 minAsistenciasPlayoffs: 4,
                 searchQuery: '',
                 showSuccessToast: false,
-                toastMessage: '¡Sincronizado con Firebase correctamente!',
+                toastMessage: '¡Sincronizado con la base de datos correctamente!',
                 selectedPlayer: null,
                 
                 isLoggedIn: false,
@@ -592,7 +592,7 @@
                     let table = {};
 
                     teams.forEach(t => {
-                        table[t] = { team: t, jj: 0, jg: 0, jp: 0, je: 0, pf: 0, pc: 0, dif: 0, pct: '.000' };
+                        table[t] = { team: t, jj: 0, jg: 0, jp: 0, je: 0, pf: 0, pc: 0, dif: 0 };
                     });
 
                     matches.forEach(m => {
@@ -626,7 +626,6 @@
 
                     return Object.values(table).map(t => {
                         t.dif = t.pf - t.pc;
-                        t.pct = t.jj > 0 ? (t.jg / t.jj).toFixed(3) : '.000';
                         return t;
                     }).sort((a, b) => {
                         if (b.jg !== a.jg) return b.jg - a.jg;
@@ -929,7 +928,7 @@
                                 }
                             }
                             if (showFeedback) {
-                                this.toastMessage = '¡Datos actualizados desde Firebase!';
+                                this.toastMessage = '¡Datos actualizados desde la base de datos!';
                                 this.showSuccessToast = true;
                                 setTimeout(() => { this.showSuccessToast = false; }, 3000);
                             }
@@ -963,7 +962,7 @@
                             matchesHistory: this.matchesHistory
                         }).then(() => {
                             if (showToast) {
-                                this.toastMessage = '¡Sincronizado con Firebase correctamente!';
+                                this.toastMessage = '¡Sincronizado con base de datos correctamente!';
                                 this.showSuccessToast = true;
                                 setTimeout(() => { this.showSuccessToast = false; }, 3000);
                             }
@@ -1281,7 +1280,7 @@
             <div x-show="tableSubTab === 'teams'" class="light-card rounded-2xl overflow-hidden shadow-sm theme-border">
                 <div class="bg-slate-900 text-white px-4 py-3 flex items-center justify-between">
                     <span class="font-brand font-black text-xs uppercase tracking-wider">TABLA GENERAL DE POSICIONES — CATEGORÍA <span x-text="selectedCategory"></span></span>
-                    <span class="text-[10px] text-slate-400">Calculada en tiempo real por Firebase</span>
+                    <span class="text-[10px] text-slate-400">Calculada en tiempo real</span>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-xs text-left text-slate-700">
@@ -1296,7 +1295,6 @@
                                 <th class="py-3 px-2 font-bold theme-text">PF</th>
                                 <th class="py-3 px-2 font-bold text-red-600">PC</th>
                                 <th class="py-3 px-2 font-bold">DIF</th>
-                                <th class="py-3 px-2 font-bold">PCT</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100 font-medium">
@@ -1314,7 +1312,6 @@
                                     <td class="py-3 px-2 font-black theme-text" x-text="st.pf"></td>
                                     <td class="py-3 px-2 font-black text-red-600" x-text="st.pc"></td>
                                     <td class="py-3 px-2 font-bold" :class="st.dif >= 0 ? 'text-green-600' : 'text-red-500'" x-text="(st.dif > 0 ? '+' : '') + st.dif"></td>
-                                    <td class="py-3 px-2 font-bold text-slate-900" x-text="st.pct"></td>
                                 </tr>
                             </template>
                         </tbody>
@@ -1697,7 +1694,7 @@
                             </div>
 
                             <button @click="saveCedulaAndMatch()" class="theme-gradient text-white font-extrabold text-xs sm:text-sm px-5 py-2.5 rounded-2xl shadow-md hover:scale-105 transition flex items-center gap-2">
-                                <i class="fa-solid fa-cloud-arrow-up text-base"></i> Guardar Cédula en Firebase
+                                <i class="fa-solid fa-cloud-arrow-up text-base"></i> Guardar Cédula
                             </button>
                         </div>
 
