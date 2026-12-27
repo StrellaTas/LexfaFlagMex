@@ -197,6 +197,7 @@
                 },
 
                 editingPlayerOriginalNum: null,
+                newTeamName: '',
                 newPlayerNum: '',
                 newPlayerName: '',
                 newPlayerPos: '',
@@ -693,6 +694,57 @@
                         this.teamsData[this.selectedCategory][this.selectedTeam].jornadas = {};
                     }
                     return this.teamsData[this.selectedCategory][this.selectedTeam].jornadas;
+                },
+
+                addNewTeam() {
+                    if (!this.isLoggedIn) { this.showLoginModal = true; return; }
+                    const name = this.newTeamName.trim();
+                    if (!name) {
+                        alert("Ingresa el nombre del nuevo equipo.");
+                        return;
+                    }
+
+                    if (!this.teamsByCategory[this.selectedCategory]) {
+                        this.teamsByCategory[this.selectedCategory] = [];
+                    }
+
+                    const exists = this.teamsByCategory[this.selectedCategory]
+                        .some(t => t.toLowerCase() === name.toLowerCase());
+
+                    if (exists) {
+                        alert(`El equipo "${name}" ya existe en la categoría ${this.selectedCategory}.`);
+                        return;
+                    }
+
+                    this.teamsByCategory[this.selectedCategory].push(name);
+
+                    if (!this.teamsData[this.selectedCategory]) {
+                        this.teamsData[this.selectedCategory] = {};
+                    }
+                    this.teamsData[this.selectedCategory][name] = { roster: [], jornadas: {} };
+
+                    this.selectedTeam = name;
+                    this.newTeamName = '';
+                    this.saveToFirebase(true);
+                },
+
+                deleteCurrentTeam() {
+                    if (!this.isLoggedIn) { this.showLoginModal = true; return; }
+                    const team = this.selectedTeam;
+                    if (!team) return;
+
+                    if (!confirm(`¿Eliminar el equipo "${team}" de la categoría ${this.selectedCategory}? Se borrará su roster y sus estadísticas locales.`)) return;
+
+                    const list = this.teamsByCategory[this.selectedCategory] || [];
+                    const idx = list.indexOf(team);
+                    if (idx !== -1) list.splice(idx, 1);
+
+                    if (this.teamsData[this.selectedCategory] && this.teamsData[this.selectedCategory][team]) {
+                        delete this.teamsData[this.selectedCategory][team];
+                    }
+
+                    this.selectedTeam = list.length > 0 ? list[0] : '';
+                    this.saveToFirebase(true);
                 },
 
                 addOrUpdatePlayerToTeam() {
@@ -2186,6 +2238,37 @@
                                         <option :value="t" x-text="t" class="bg-white text-slate-900"></option>
                                     </template>
                                 </select>
+                            </div>
+                        </div>
+
+                        <!-- PANEL PARA AGREGAR / ELIMINAR EQUIPOS -->
+                        <div class="bg-slate-900 text-white p-4 rounded-2xl border border-slate-700 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow">
+                            <div class="flex items-center gap-2 text-xs">
+                                <i class="fa-solid fa-shield-halved theme-text text-lg"></i>
+                                <div>
+                                    <span class="font-brand font-black uppercase block">Gestión de Equipos (<span x-text="selectedCategory"></span>)</span>
+                                    <span class="text-[10px] text-slate-400">Agrega un nuevo equipo a esta categoría o elimina el seleccionado.</span>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                                <input type="text"
+                                       x-model="newTeamName"
+                                       @keyup.enter="addNewTeam()"
+                                       placeholder="Nombre del nuevo equipo..."
+                                       class="bg-slate-800 border border-slate-600 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-white w-full sm:w-56">
+                                <button type="button"
+                                        @click="addNewTeam()"
+                                        class="theme-gradient text-white font-extrabold text-xs px-4 py-2 rounded-xl shadow hover:scale-105 transition flex items-center gap-1.5 shrink-0">
+                                    <i class="fa-solid fa-plus"></i> Agregar Equipo
+                                </button>
+                                <button type="button"
+                                        @click="deleteCurrentTeam()"
+                                        x-show="selectedTeam"
+                                        class="bg-red-600 hover:bg-red-500 text-white font-bold text-xs px-3 py-2 rounded-xl transition flex items-center gap-1 shrink-0"
+                                        title="Eliminar equipo seleccionado">
+                                    <i class="fa-solid fa-trash-can"></i>
+                                </button>
                             </div>
                         </div>
 
