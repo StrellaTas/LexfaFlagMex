@@ -1785,10 +1785,12 @@
 
                                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto">
                                             <template x-for="p in rosterLocalCedula" :key="'asist-loc-' + p.num">
-                                                <label @click="toggleAsistencia('local', p.num)"
-                                                       :class="asistenciaLocal.includes(String(p.num)) ? 'theme-bg-soft theme-border text-slate-900' : 'bg-slate-50 border-slate-200 text-slate-500'"
+                                                <label :class="asistenciaLocal.includes(String(p.num)) ? 'theme-bg-soft theme-border text-slate-900' : 'bg-slate-50 border-slate-200 text-slate-500'"
                                                        class="flex items-center gap-2 p-2 rounded-xl border text-xs font-bold cursor-pointer select-none transition">
-                                                    <input type="checkbox" :checked="asistenciaLocal.includes(String(p.num))" class="rounded pointer-events-none">
+                                                    <input type="checkbox"
+                                                           :checked="asistenciaLocal.includes(String(p.num))"
+                                                           @change="toggleAsistencia('local', p.num)"
+                                                           class="rounded cursor-pointer">
                                                     <span class="font-mono theme-text" x-text="'#' + p.num"></span>
                                                     <span class="truncate" x-text="p.name"></span>
                                                 </label>
@@ -1814,27 +1816,15 @@
 
                                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto">
                                             <template x-for="p in rosterVisitaCedula" :key="'asist-vis-' + p.num">
-                                                <!-- Local -->
-                                                <label :class="asistenciaLocal.includes(String(p.num)) ? 'theme-bg-soft theme-border text-slate-900' : 'bg-slate-50 border-slate-200 text-slate-500'"
-                                                    class="flex items-center gap-2 p-2 rounded-xl border text-xs font-bold cursor-pointer select-none transition">
+                                                <label :class="asistenciaVisita.includes(String(p.num)) ? 'theme-bg-soft theme-border text-slate-900' : 'bg-slate-50 border-slate-200 text-slate-500'"
+                                                       class="flex items-center gap-2 p-2 rounded-xl border text-xs font-bold cursor-pointer select-none transition">
                                                     <input type="checkbox"
-                                                        :checked="asistenciaLocal.includes(String(p.num))"
-                                                        @change="toggleAsistencia('local', p.num)"
-                                                        class="rounded cursor-pointer">
+                                                           :checked="asistenciaVisita.includes(String(p.num))"
+                                                           @change="toggleAsistencia('visita', p.num)"
+                                                           class="rounded cursor-pointer">
                                                     <span class="font-mono theme-text" x-text="'#' + p.num"></span>
                                                     <span class="truncate" x-text="p.name"></span>
                                                 </label>
-
-                                                <!-- Visita -->
-                                                <label :class="asistenciaVisita.includes(String(p.num)) ? 'theme-bg-soft theme-border text-slate-900' : 'bg-slate-50 border-slate-200 text-slate-500'"
-                                                    class="flex items-center gap-2 p-2 rounded-xl border text-xs font-bold cursor-pointer select-none transition">
-                                                    <input type="checkbox"
-                                                        :checked="asistenciaVisita.includes(String(p.num))"
-                                                        @change="toggleAsistencia('visita', p.num)"
-                                                        class="rounded cursor-pointer">
-                                                    <span class="font-mono theme-text" x-text="'#' + p.num"></span>
-                                                    <span class="truncate" x-text="p.name"></span>
-                                                </label>    
                                             </template>
                                             <template x-if="rosterVisitaCedula.length === 0">
                                                 <p class="col-span-2 text-xs text-slate-400 italic py-2">Sin roster registrado para este equipo.</p>
