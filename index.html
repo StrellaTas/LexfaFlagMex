@@ -143,6 +143,21 @@
                 selectedMatchDetail: null, 
                 availableJornadas: ['1', '2', '3', '4', '5', '6', '7', '8', 'semifinal', 'final'],
                 minAsistenciasPlayoffs: 4,
+                leagueConfig: {
+                    name: 'LEXFA FLAG MEX',
+                    season: '2026',
+                    logoUrl: '/logo/lexfa.jpeg',
+                    playoffMinGames: 4,
+                    scoringRules: {
+                        tdDefault: 6,
+                        tdAlt: 5,
+                        safety: 2,
+                        extra1: 1,
+                        extra2: 2,
+                        extra3: 3
+                    }
+                },
+                brokenLogos: {},
                 searchQuery: '',
                 showSuccessToast: false,
                 toastMessage: '¡Sincronizado con la base de datos correctamente!',
@@ -637,14 +652,72 @@
 
                 getTeamLogoUrl(teamName) {
                     if (!teamName) return '';
-                    let baseTeamName = teamName.replace(/femenil|mixto/gi, '').trim();
+                    const baseTeamName = teamName.replace(/femenil|mixto/gi, '').trim();
                     const cleanName = baseTeamName.replace(/\s+/g, '');
                     return `logos/${cleanName}.png`;
+                },
+
+                getLogoKey(cat, teamName) {
+                    return `${cat || this.selectedCategory}::${teamName || ''}`;
+                },
+
+                markLogoBroken(cat, teamName) {
+                    const key = this.getLogoKey(cat, teamName);
+                    this.brokenLogos = { ...this.brokenLogos, [key]: true };
+                },
+
+                isLogoBroken(cat, teamName) {
+                    const key = this.getLogoKey(cat, teamName);
+                    return !!this.brokenLogos[key];
+                },
+
+                getCategoryBadgeClasses(cat) {
+                    if (cat === 'Varonil') return 'bg-blue-50 text-blue-700 border-blue-200';
+                    if (cat === 'Femenil') return 'bg-pink-50 text-pink-700 border-pink-200';
+                    if (cat === 'Mixto') return 'bg-green-50 text-green-700 border-green-200';
+                    return 'bg-slate-100 text-slate-700 border-slate-200';
                 },
 
                 getTeamInitials(name) {
                     if (!name) return 'EX';
                     return name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+                },
+
+                applyLeagueConfig(cfg) {
+                    if (!cfg || typeof cfg !== 'object') return;
+                    const prevScoring = this.leagueConfig.scoringRules || {};
+                    this.leagueConfig = {
+                        name: (cfg.name || 'League Hub').trim(),
+                        season: String(cfg.season || '2026').trim(),
+                        logoUrl: (cfg.logoUrl || '/logo/lexfa.jpeg').trim(),
+                        playoffMinGames: Number(cfg.playoffMinGames ?? this.minAsistenciasPlayoffs ?? 4),
+                        scoringRules: {
+                            tdDefault: Number(cfg.scoringRules?.tdDefault ?? prevScoring.tdDefault ?? 6),
+                            tdAlt: Number(cfg.scoringRules?.tdAlt ?? prevScoring.tdAlt ?? 5),
+                            safety: Number(cfg.scoringRules?.safety ?? prevScoring.safety ?? 2),
+                            extra1: Number(cfg.scoringRules?.extra1 ?? prevScoring.extra1 ?? 1),
+                            extra2: Number(cfg.scoringRules?.extra2 ?? prevScoring.extra2 ?? 2),
+                            extra3: Number(cfg.scoringRules?.extra3 ?? prevScoring.extra3 ?? 3)
+                        }
+                    };
+                    this.minAsistenciasPlayoffs = Number(this.leagueConfig.playoffMinGames || 4);
+                    document.title = `${this.leagueConfig.name} - League Statistics Hub`;
+                },
+
+                saveLeagueConfig() {
+                    if (!this.isLoggedIn) { this.showLoginModal = true; return; }
+                    const cleanName = (this.leagueConfig.name || '').trim();
+                    if (!cleanName) {
+                        alert("Ingresa el nombre de la liga.");
+                        return;
+                    }
+                    this.leagueConfig.name = cleanName;
+                    this.leagueConfig.season = String(this.leagueConfig.season || '2026').trim();
+                    this.leagueConfig.logoUrl = (this.leagueConfig.logoUrl || '/logo/lexfa.jpeg').trim();
+                    this.leagueConfig.playoffMinGames = Math.max(1, Number(this.leagueConfig.playoffMinGames || 4));
+                    this.minAsistenciasPlayoffs = this.leagueConfig.playoffMinGames;
+                    document.title = `${this.leagueConfig.name} - League Statistics Hub`;
+                    this.saveToFirebase(true);
                 },
 
                 viewTeamStats(cat, team) {
@@ -1004,7 +1077,13 @@
                         db.ref('lexfa_stats').once('value').then((snapshot) => {
                             const data = snapshot.val();
                             if (data) {
-                                if (data.minAsistenciasPlayoffs !== undefined) {
+                                if (data.leagueConfig) {
+                                    this.applyLeagueConfig(data.leagueConfig);
+                                } else if (data.minAsistenciasPlayoffs !== undefined) {
+                                    this.minAsistenciasPlayoffs = Number(data.minAsistenciasPlayoffs);
+                                    this.leagueConfig.playoffMinGames = Number(data.minAsistenciasPlayoffs);
+                                }
+                                if (data.minAsistenciasPlayoffs !== undefined && !data.leagueConfig?.playoffMinGames) {
                                     this.minAsistenciasPlayoffs = Number(data.minAsistenciasPlayoffs);
                                 }
                                 if (data.teamsData) this.teamsData = data.teamsData;
@@ -1042,8 +1121,23 @@
                 saveToFirebase(showToast = true) {
                     if (!this.isLoggedIn) { if (showToast) this.showLoginModal = true; return; }
                     if (db) {
+                        const payloadConfig = {
+                            name: (this.leagueConfig.name || 'LEXFA FLAG MEX').trim(),
+                            season: String(this.leagueConfig.season || '2026').trim(),
+                            logoUrl: (this.leagueConfig.logoUrl || '/logo/lexfa.jpeg').trim(),
+                            playoffMinGames: Number(this.minAsistenciasPlayoffs || this.leagueConfig.playoffMinGames || 4),
+                            scoringRules: {
+                                tdDefault: Number(this.leagueConfig.scoringRules?.tdDefault ?? 6),
+                                tdAlt: Number(this.leagueConfig.scoringRules?.tdAlt ?? 5),
+                                safety: Number(this.leagueConfig.scoringRules?.safety ?? 2),
+                                extra1: Number(this.leagueConfig.scoringRules?.extra1 ?? 1),
+                                extra2: Number(this.leagueConfig.scoringRules?.extra2 ?? 2),
+                                extra3: Number(this.leagueConfig.scoringRules?.extra3 ?? 3)
+                            }
+                        };
                         db.ref('lexfa_stats').set({
-                            minAsistenciasPlayoffs: Number(this.minAsistenciasPlayoffs || 4),
+                            leagueConfig: payloadConfig,
+                            minAsistenciasPlayoffs: payloadConfig.playoffMinGames,
                             teamsData: this.teamsData,
                             teamsByCategory: this.teamsByCategory,
                             matchesHistory: this.matchesHistory
@@ -1132,11 +1226,12 @@
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between flex-wrap gap-3">
             <div class="flex items-center gap-3 cursor-pointer" @click="currentTab = 'home'">
                 <div class="contenedor-logo">
-                    <img src="/logo/lexfa.jpeg" alt="Lexfa Logo" onerror="this.onerror=null; this.src='https://ui-avatars.com/api/?name=L&background=22c55e&color=fff';">
+                    <img :src="leagueConfig.logoUrl || '/logo/lexfa.jpeg'" :alt="leagueConfig.name || 'League Logo'" onerror="this.onerror=null; this.src='https://ui-avatars.com/api/?name=L&background=22c55e&color=fff';">
                 </div>
                 <div>
                     <h1 class="font-brand font-black text-lg sm:text-xl text-slate-900 tracking-wider flex items-center gap-2">
-                        LEXFA FLAG MEX <span class="text-xs font-sans px-2 py-0.5 rounded-full font-bold theme-bg-soft theme-text border theme-border">2026</span>
+                        <span x-text="leagueConfig.name || 'LEXFA FLAG MEX'"></span>
+                        <span class="text-xs font-sans px-2 py-0.5 rounded-full font-bold theme-bg-soft theme-text border theme-border" x-text="leagueConfig.season || '2026'"></span>
                     </h1>
                 </div>
             </div>
@@ -1209,7 +1304,7 @@
         <div x-show="currentTab === 'home'" x-transition class="space-y-10">
             <div class="light-card rounded-3xl p-6 sm:p-10 border theme-border relative overflow-hidden text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-6">
                 <div class="max-w-xl space-y-3 z-10">
-                    <span class="text-xs font-bold px-3 py-1 rounded-full theme-bg-soft theme-text border theme-border inline-block uppercase font-brand">Temporada Oficial 2026</span>
+                    <span class="text-xs font-bold px-3 py-1 rounded-full theme-bg-soft theme-text border theme-border inline-block uppercase font-brand">Temporada Oficial <span x-text="leagueConfig.season || '2026'"></span></span>
                     <h2 class="font-brand font-black text-2xl sm:text-4xl text-slate-900 leading-tight">CENTRO DE ESTADÍSTICAS Y MVPs</h2>
                     <p class="text-xs sm:text-sm text-slate-600">Consulta los equipos participantes, las métricas acumuladas por jornada, asistencias para playoffs y los líderes individuales de la liga.</p>
                 </div>
@@ -1249,12 +1344,20 @@
                                  class="light-card p-4 rounded-2xl border border-slate-200 hover:border-slate-400 transition cursor-pointer text-center flex flex-col items-center justify-between group hover:scale-105">
                                 
                                 <div class="w-20 h-20 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center p-2 mb-3 relative overflow-hidden group-hover:border-slate-300 shadow-sm">
-                                    <img :src="getTeamLogoUrl(team)" 
-                                         :alt="team" 
-                                         class="max-w-full max-h-full object-contain"
-                                         @error="$el.style.display='none'; $el.nextElementSibling.style.display='flex'">
-                                    
-                                    <div class="hidden w-full h-full items-center justify-center font-brand font-black text-lg text-slate-500" x-text="getTeamInitials(team)"></div>
+                                    <template x-if="!isLogoBroken(cat, team)">
+                                        <img :src="getTeamLogoUrl(team)" 
+                                             :alt="team" 
+                                             class="max-w-full max-h-full object-contain"
+                                             @error="markLogoBroken(cat, team)">
+                                    </template>
+                                    <template x-if="isLogoBroken(cat, team)">
+                                        <div class="w-full h-full rounded-xl border flex flex-col items-center justify-center gap-0.5" :class="getCategoryBadgeClasses(cat)">
+                                            <svg class="w-4 h-4 opacity-75" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                                <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/>
+                                            </svg>
+                                            <span class="font-brand font-black text-sm leading-none" x-text="getTeamInitials(team)"></span>
+                                        </div>
+                                    </template>
                                 </div>
 
                                 <h4 class="font-brand font-bold text-xs text-slate-800 group-hover:text-blue-600 transition" x-text="team"></h4>
@@ -1718,6 +1821,9 @@
                             </button>
                             <button @click="adminSubTab = 'rosters'" :class="adminSubTab === 'rosters' ? 'theme-gradient font-bold text-white' : 'bg-slate-100 text-slate-600'" class="px-4 py-2 rounded-xl text-xs transition flex items-center gap-2">
                                 <i class="fa-solid fa-users-rectangle"></i> Gestión de Rosters
+                            </button>
+                            <button @click="adminSubTab = 'brand'" :class="adminSubTab === 'brand' ? 'theme-gradient font-bold text-white' : 'bg-slate-100 text-slate-600'" class="px-4 py-2 rounded-xl text-xs transition flex items-center gap-2">
+                                <i class="fa-solid fa-sliders"></i> Marca y Reglas
                             </button>
                         </div>
 
@@ -2400,6 +2506,72 @@
                         </div>
                     </div>
                 </div>
+
+                    <!-- SUB-PESTAÑA 3: MARCA Y REGLAS DE LIGA -->
+                    <div x-show="adminSubTab === 'brand'" class="light-card p-6 rounded-3xl border theme-border shadow-sm space-y-6" x-transition>
+                        <div class="flex items-center justify-between border-b border-slate-200 pb-4 flex-wrap gap-3">
+                            <div class="flex items-center gap-3">
+                                <div class="w-12 h-12 rounded-2xl theme-bg-soft border theme-border flex items-center justify-center theme-text text-2xl font-black">
+                                    <i class="fa-solid fa-sliders"></i>
+                                </div>
+                                <div>
+                                    <h2 class="font-brand font-black text-xl text-slate-900">CONFIGURACIÓN DE MARCA Y REGLAS</h2>
+                                    <p class="text-xs text-slate-500">Personaliza nombre, temporada, logo, mínimo de playoffs y puntuación sin tocar código.</p>
+                                </div>
+                            </div>
+                            <button @click="saveLeagueConfig()" class="theme-gradient text-white font-extrabold text-xs sm:text-sm px-5 py-2.5 rounded-2xl shadow-md hover:scale-105 transition flex items-center gap-2">
+                                <i class="fa-solid fa-floppy-disk"></i> Guardar Configuración
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                            <div>
+                                <label class="block font-bold text-slate-600 mb-1">Nombre de la Liga</label>
+                                <input type="text" x-model="leagueConfig.name" placeholder="Ej. Liga Flag CDMX" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 font-bold text-slate-900">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-600 mb-1">Temporada / Año</label>
+                                <input type="text" x-model="leagueConfig.season" placeholder="Ej. 2026-2027" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 font-bold text-slate-900">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-600 mb-1">URL o Ruta del Logo</label>
+                                <input type="text" x-model="leagueConfig.logoUrl" placeholder="/logo/liga.png o https://..." class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 font-bold text-slate-900">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200 text-xs">
+                            <div>
+                                <label class="block font-bold text-slate-600 mb-1">Mín. Playoffs</label>
+                                <input type="number" min="1" max="30" x-model.number="leagueConfig.playoffMinGames" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 font-black theme-text text-center">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-600 mb-1">TD Estándar</label>
+                                <input type="number" min="1" max="10" x-model.number="leagueConfig.scoringRules.tdDefault" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 font-bold text-center">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-600 mb-1">TD Alterno</label>
+                                <input type="number" min="1" max="10" x-model.number="leagueConfig.scoringRules.tdAlt" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 font-bold text-center">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-600 mb-1">Safety</label>
+                                <input type="number" min="1" max="10" x-model.number="leagueConfig.scoringRules.safety" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 font-bold text-center">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-600 mb-1">Extra 1</label>
+                                <input type="number" min="1" max="5" x-model.number="leagueConfig.scoringRules.extra1" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 font-bold text-center">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-600 mb-1">Extra 2</label>
+                                <input type="number" min="1" max="5" x-model.number="leagueConfig.scoringRules.extra2" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 font-bold text-center">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-600 mb-1">Extra 3</label>
+                                <input type="number" min="1" max="5" x-model.number="leagueConfig.scoringRules.extra3" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 font-bold text-center">
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
             </template>
         </div>
 
@@ -2561,7 +2733,7 @@
     <!-- Footer -->
     <footer class="border-t border-slate-200 bg-white py-4 mt-8 shadow-sm">
         <div class="max-w-7xl mx-auto px-4 text-center">
-            <p class="text-xs text-slate-500 font-medium">© 2026 <span class="theme-text font-brand font-bold">Lexfa Flag Mex</span> • Official Statistics Hub</p>
+            <p class="text-xs text-slate-500 font-medium">© <span x-text="leagueConfig.season || '2026'"></span> <span class="theme-text font-brand font-bold" x-text="leagueConfig.name || 'Lexfa Flag Mex'"></span> • Official Statistics Hub</p>
         </div>
     </footer>
 </body>
