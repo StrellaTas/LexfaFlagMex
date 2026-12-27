@@ -119,10 +119,10 @@
         }
     </style>
 
-    <script>
+<script>
         document.addEventListener('alpine:init', () => {
             Alpine.data('lexfaHub', () => ({
-                DATA_VERSION: '28.0',
+                DATA_VERSION: '28.1',
                 currentTab: 'home',
                 tableSubTab: 'teams', 
                 statsSubTab: 'players', 
@@ -171,6 +171,10 @@
                     obsReferees: ''
                 },
 
+                anotacionesRegistradas: [],
+                sacksRegistrados: [],
+                intercepcionesRegistradas: [],
+
                 nuevaAnotacion: {
                     equipo: '',
                     numPass: '',  
@@ -206,6 +210,27 @@
                     return list.filter(m => String(m.jornada) === String(this.jornadaConsulta));
                 },
 
+                resetCedulaEvents() {
+                    this.cedula.marcadorLocal = 0;
+                    this.cedula.marcadorVisita = 0;
+                    this.cedula.obsReferees = '';
+                    this.anotacionesRegistradas = [];
+                    this.sacksRegistrados = [];
+                    this.intercepcionesRegistradas = [];
+                },
+
+                recalculateCedulaScore() {
+                    let locPts = 0;
+                    let visPts = 0;
+                    (this.anotacionesRegistradas || []).forEach(an => {
+                        const pts = Number(an.totalPts ?? (Number(an.ptsTD || 0) + Number(an.ptsExtra || 0)));
+                        if (an.equipo === this.cedula.equipoLocal) locPts += pts;
+                        if (an.equipo === this.cedula.equipoVisita) visPts += pts;
+                    });
+                    this.cedula.marcadorLocal = locPts;
+                    this.cedula.marcadorVisita = visPts;
+                },
+
                 checkAndLoadExistingMatch() {
                     const matches = this.matchesHistory[this.selectedCategory] || [];
                     const loc = this.cedula.equipoLocal;
@@ -213,36 +238,30 @@
                     const j = String(this.cedula.jornada);
 
                     if (loc && vis && loc !== vis) {
-                        const matchIndex = matches.findIndex(m => 
+                        const match = matches.find(m => 
                             String(m.jornada) === j && 
                             m.equipoLocal === loc && 
                             m.equipoVisita === vis
                         );
 
-                        if (matchIndex !== -1) {
-                            const match = matches[matchIndex];
+                        if (match) {
                             this.cedula.fecha = match.fecha || new Date().toISOString().split('T')[0];
                             this.cedula.campo = match.campo || 'Campo 1';
-                            this.cedula.marcadorLocal = Number(match.marcadorLocal || 0);
-                            this.cedula.marcadorVisita = Number(match.marcadorVisita || 0);
+                            this.cedula.hora = match.hora || '08:00';
                             this.cedula.obsReferees = match.obsReferees || '';
                             this.anotacionesRegistradas = match.anotaciones ? JSON.parse(JSON.stringify(match.anotaciones)) : [];
                             this.sacksRegistrados = match.sacks ? JSON.parse(JSON.stringify(match.sacks)) : [];
                             this.intercepcionesRegistradas = match.intercepciones ? JSON.parse(JSON.stringify(match.intercepciones)) : [];
+                            this.recalculateCedulaScore();
+                            if (this.anotacionesRegistradas.length === 0) {
+                                this.cedula.marcadorLocal = Number(match.marcadorLocal || 0);
+                                this.cedula.marcadorVisita = Number(match.marcadorVisita || 0);
+                            }
                         } else {
-                            this.cedula.marcadorLocal = 0;
-                            this.cedula.marcadorVisita = 0;
-                            this.cedula.obsReferees = '';
-                            this.anotacionesRegistradas = [];
-                            this.sacksRegistrados = [];
-                            this.intercepcionesRegistradas = [];
+                            this.resetCedulaEvents();
                         }
                     } else {
-                        this.cedula.marcadorLocal = 0;
-                        this.cedula.marcadorVisita = 0;
-                        this.anotacionesRegistradas = [];
-                        this.sacksRegistrados = [];
-                        this.intercepcionesRegistradas = [];
+                        this.resetCedulaEvents();
                     }
                 },
 
@@ -250,14 +269,18 @@
                     this.cedula.jornada = match.jornada || '1';
                     this.cedula.fecha = match.fecha || new Date().toISOString().split('T')[0];
                     this.cedula.campo = match.campo || 'Campo 1';
+                    this.cedula.hora = match.hora || '08:00';
                     this.cedula.equipoLocal = match.equipoLocal || '';
                     this.cedula.equipoVisita = match.equipoVisita || '';
-                    this.cedula.marcadorLocal = Number(match.marcadorLocal || 0);
-                    this.cedula.marcadorVisita = Number(match.marcadorVisita || 0);
                     this.cedula.obsReferees = match.obsReferees || '';
                     this.anotacionesRegistradas = match.anotaciones ? JSON.parse(JSON.stringify(match.anotaciones)) : [];
                     this.sacksRegistrados = match.sacks ? JSON.parse(JSON.stringify(match.sacks)) : [];
                     this.intercepcionesRegistradas = match.intercepciones ? JSON.parse(JSON.stringify(match.intercepciones)) : [];
+                    this.recalculateCedulaScore();
+                    if (this.anotacionesRegistradas.length === 0) {
+                        this.cedula.marcadorLocal = Number(match.marcadorLocal || 0);
+                        this.cedula.marcadorVisita = Number(match.marcadorVisita || 0);
+                    }
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                 },
 
@@ -271,8 +294,77 @@
                     );
                     if (index !== -1) {
                         matches.splice(index, 1);
+                        if (
+                            String(this.cedula.jornada) === String(match.jornada) &&
+                            this.cedula.equipoLocal === match.equipoLocal &&
+                            this.cedula.equipoVisita === match.equipoVisita
+                        ) {
+                            this.resetCedulaEvents();
+                        }
+                        this.rebuildStatsFromMatches(this.selectedCategory);
                         this.saveToFirebase(true);
                     }
+                },
+
+                rebuildStatsFromMatches(category) {
+                    const cat = category || this.selectedCategory;
+                    if (!this.teamsData[cat]) this.teamsData[cat] = {};
+
+                    // Reiniciar únicamente las jornadas manteniendo intactos los rosters
+                    Object.keys(this.teamsData[cat]).forEach(teamName => {
+                        if (!this.teamsData[cat][teamName]) {
+                            this.teamsData[cat][teamName] = { roster: [], jornadas: {} };
+                        } else {
+                            this.teamsData[cat][teamName].jornadas = {};
+                        }
+                    });
+
+                    const addStat = (jornada, equipo, num, statKey, qty = 1) => {
+                        if (!equipo || !num || num === 'N/A') return;
+                        const jKey = String(jornada);
+                        if (!this.teamsData[cat][equipo]) {
+                            this.teamsData[cat][equipo] = { roster: [], jornadas: {} };
+                        }
+                        if (!this.teamsData[cat][equipo].jornadas) {
+                            this.teamsData[cat][equipo].jornadas = {};
+                        }
+                        if (!this.teamsData[cat][equipo].jornadas[jKey]) {
+                            this.teamsData[cat][equipo].jornadas[jKey] = [];
+                        }
+                        const list = this.teamsData[cat][equipo].jornadas[jKey];
+                        let pData = list.find(p => String(p.num) === String(num));
+                        if (!pData) {
+                            pData = { num: String(num), pasesTD: 0, td: 0, extra: 0, intercepcion: 0, sacks: 0 };
+                            list.push(pData);
+                        }
+                        pData[statKey] = Number(pData[statKey] || 0) + Number(qty);
+                    };
+
+                    const matches = this.matchesHistory[cat] || [];
+                    matches.forEach(m => {
+                        const j = m.jornada;
+
+                        (m.anotaciones || []).forEach(an => {
+                            const eq = an.equipo;
+                            if (an.numScore && an.numScore !== 'N/A' && Number(an.ptsTD) > 0) {
+                                addStat(j, eq, an.numScore, 'td', 1);
+                            }
+                            if (Number(an.ptsExtra) > 0 && an.numScore && an.numScore !== 'N/A') {
+                                addStat(j, eq, an.numScore, 'extra', Number(an.ptsExtra));
+                            }
+                            if (an.numPass && an.numPass !== 'N/A') {
+                                addStat(j, eq, an.numPass, 'pasesTD', 1);
+                            }
+                        });
+
+                        (m.sacks || []).forEach(sk => {
+                            addStat(j, sk.equipo, sk.numSacker, 'sacks', 1);
+                        });
+
+                        (m.intercepciones || []).forEach(intObj => {
+                            addStat(j, intObj.equipo, intObj.numInterceptor, 'intercepcion', 1);
+                        });
+                    });
                 },
 
                 get rosterEquipoAnotador() {
@@ -301,9 +393,50 @@
                     const catData = this.teamsData[this.selectedCategory] || {};
                     const teamObj = catData[teamName] || { roster: [], jornadas: {} };
                     const roster = teamObj.roster || [];
+
+                    // Si el partido actual está cargado en cédula, reflejar vista previa en vivo sin duplicar
+                    const isCurrentMatch =
+                        String(this.cedula.jornada) === String(jornadaKey) &&
+                        (this.cedula.equipoLocal === teamName || this.cedula.equipoVisita === teamName);
+
                     const jList = (teamObj.jornadas && teamObj.jornadas[jornadaKey]) ? teamObj.jornadas[jornadaKey] : [];
 
                     return roster.map(p => {
+                        if (isCurrentMatch) {
+                            let pasesTD = 0, td = 0, extra = 0, intercepcion = 0, sacks = 0;
+
+                            (this.anotacionesRegistradas || []).forEach(an => {
+                                if (an.equipo !== teamName) return;
+                                if (String(an.numScore) === String(p.num) && Number(an.ptsTD) > 0) td += 1;
+                                if (String(an.numScore) === String(p.num) && Number(an.ptsExtra) > 0) extra += Number(an.ptsExtra);
+                                if (String(an.numPass) === String(p.num)) pasesTD += 1;
+                            });
+
+                            (this.intercepcionesRegistradas || []).forEach(intObj => {
+                                if (intObj.equipo === teamName && String(intObj.numInterceptor) === String(p.num)) {
+                                    intercepcion += 1;
+                                }
+                            });
+
+                            (this.sacksRegistrados || []).forEach(sk => {
+                                if (sk.equipo === teamName && String(sk.numSacker) === String(p.num)) {
+                                    sacks += 1;
+                                }
+                            });
+
+                            return {
+                                num: p.num,
+                                name: p.name,
+                                pos: p.pos,
+                                photo: p.photo || '',
+                                pasesTD,
+                                td,
+                                extra,
+                                intercepcion,
+                                sacks
+                            };
+                        }
+
                         const pData = jList.find(item => String(item.num) === String(p.num)) || {};
                         return {
                             num: p.num,
@@ -332,12 +465,6 @@
                     const eq = this.nuevaAnotacion.equipo;
                     const totalPts = Number(this.nuevaAnotacion.ptsTD || 0) + Number(this.nuevaAnotacion.ptsExtra || 0);
 
-                    if (eq === this.cedula.equipoLocal) {
-                        this.cedula.marcadorLocal = Number(this.cedula.marcadorLocal || 0) + totalPts;
-                    } else if (eq === this.cedula.equipoVisita) {
-                        this.cedula.marcadorVisita = Number(this.cedula.marcadorVisita || 0) + totalPts;
-                    }
-
                     this.anotacionesRegistradas.push({
                         equipo: eq,
                         numPass: this.nuevaAnotacion.numPass || 'N/A',
@@ -347,20 +474,17 @@
                         totalPts: totalPts
                     });
 
-                    if (this.nuevaAnotacion.numScore && this.nuevaAnotacion.numScore !== 'N/A' && Number(this.nuevaAnotacion.ptsTD) > 0) {
-                        this.incrementarEstadisticaJugador(eq, this.nuevaAnotacion.numScore, 'td', 1);
-                    }
-                    if (this.nuevaAnotacion.ptsExtra > 0 && this.nuevaAnotacion.numScore && this.nuevaAnotacion.numScore !== 'N/A') {
-                        this.incrementarEstadisticaJugador(eq, this.nuevaAnotacion.numScore, 'extra', Number(this.nuevaAnotacion.ptsExtra));
-                    }
-                    if (this.nuevaAnotacion.numPass && this.nuevaAnotacion.numPass !== 'N/A') {
-                        this.incrementarEstadisticaJugador(eq, this.nuevaAnotacion.numPass, 'pasesTD', 1);
-                    }
+                    this.recalculateCedulaScore();
 
                     this.nuevaAnotacion.numPass = '';
                     this.nuevaAnotacion.numScore = '';
                     this.nuevaAnotacion.ptsTD = 6;
                     this.nuevaAnotacion.ptsExtra = 0;
+                },
+
+                eliminarAnotacion(idx) {
+                    this.anotacionesRegistradas.splice(idx, 1);
+                    this.recalculateCedulaScore();
                 },
 
                 agregarSack() {
@@ -373,16 +497,16 @@
                         return;
                     }
 
-                    const eq = this.nuevoSack.equipo;
-                    const num = this.nuevoSack.numSacker;
-
                     this.sacksRegistrados.push({
-                        equipo: eq,
-                        numSacker: num
+                        equipo: this.nuevoSack.equipo,
+                        numSacker: this.nuevoSack.numSacker
                     });
 
-                    this.incrementarEstadisticaJugador(eq, num, 'sacks', 1);
                     this.nuevoSack.numSacker = '';
+                },
+
+                eliminarSack(idx) {
+                    this.sacksRegistrados.splice(idx, 1);
                 },
 
                 agregarIntercepcion() {
@@ -395,32 +519,16 @@
                         return;
                     }
 
-                    const eq = this.nuevaIntercepcion.equipo;
-                    const num = this.nuevaIntercepcion.numInterceptor;
-
                     this.intercepcionesRegistradas.push({
-                        equipo: eq,
-                        numInterceptor: num
+                        equipo: this.nuevaIntercepcion.equipo,
+                        numInterceptor: this.nuevaIntercepcion.numInterceptor
                     });
 
-                    this.incrementarEstadisticaJugador(eq, num, 'intercepcion', 1);
                     this.nuevaIntercepcion.numInterceptor = '';
                 },
 
-                incrementarEstadisticaJugador(equipo, num, statKey, cantidad = 1) {
-                    const jKey = this.cedula.jornada;
-                    if (!this.teamsData[this.selectedCategory]) this.teamsData[this.selectedCategory] = {};
-                    if (!this.teamsData[this.selectedCategory][equipo]) this.teamsData[this.selectedCategory][equipo] = { roster: [], jornadas: {} };
-                    if (!this.teamsData[this.selectedCategory][equipo].jornadas) this.teamsData[this.selectedCategory][equipo].jornadas = {};
-                    if (!this.teamsData[this.selectedCategory][equipo].jornadas[jKey]) this.teamsData[this.selectedCategory][equipo].jornadas[jKey] = [];
-
-                    const list = this.teamsData[this.selectedCategory][equipo].jornadas[jKey];
-                    let pData = list.find(p => String(p.num) === String(num));
-                    if (!pData) {
-                        pData = { num: String(num), pasesTD: 0, td: 0, extra: 0, intercepcion: 0, sacks: 0 };
-                        list.push(pData);
-                    }
-                    pData[statKey] = Number(pData[statKey] || 0) + cantidad;
+                eliminarIntercepcion(idx) {
+                    this.intercepcionesRegistradas.splice(idx, 1);
                 },
 
                 get standingsTable() {
@@ -430,7 +538,7 @@
                     let table = {};
 
                     teams.forEach(t => {
-                        table[t] = { team: t, jj: 0, jg: 0, jp: 0, je: 0, pf: 0, pc: 0, dif: 0, pct: '0.000' };
+                        table[t] = { team: t, jj: 0, jg: 0, jp: 0, je: 0, pf: 0, pc: 0, dif: 0, pct: '.000' };
                     });
 
                     matches.forEach(m => {
@@ -507,7 +615,9 @@
                     if (teams.length > 0) {
                         this.selectedTeam = teams[0];
                     }
-                    this.checkAndLoadExistingMatch();
+                    this.cedula.equipoLocal = '';
+                    this.cedula.equipoVisita = '';
+                    this.resetCedulaEvents();
                 },
 
                 get currentRoster() {
@@ -721,7 +831,10 @@
                             if (data) {
                                 if (data.teamsData) this.teamsData = data.teamsData;
                                 if (data.teamsByCategory) this.teamsByCategory = data.teamsByCategory;
-                                if (data.matchesHistory) this.matchesHistory = data.matchesHistory;
+                                if (data.matchesHistory) {
+                                    this.matchesHistory = data.matchesHistory;
+                                    this.categories.forEach(cat => this.rebuildStatsFromMatches(cat));
+                                }
                             }
                             if (showFeedback) {
                                 this.toastMessage = '¡Datos actualizados desde Firebase!';
@@ -782,6 +895,10 @@
                         this.matchesHistory[this.selectedCategory] = [];
                     }
 
+                    if (this.anotacionesRegistradas.length > 0) {
+                        this.recalculateCedulaScore();
+                    }
+
                     const matches = this.matchesHistory[this.selectedCategory];
                     const j = String(this.cedula.jornada);
                     const loc = this.cedula.equipoLocal;
@@ -797,14 +914,15 @@
                         jornada: this.cedula.jornada,
                         fecha: this.cedula.fecha,
                         campo: this.cedula.campo,
+                        hora: this.cedula.hora,
                         equipoLocal: this.cedula.equipoLocal,
                         marcadorLocal: Number(this.cedula.marcadorLocal || 0),
                         equipoVisita: this.cedula.equipoVisita,
                         marcadorVisita: Number(this.cedula.marcadorVisita || 0),
                         obsReferees: this.cedula.obsReferees,
-                        anotaciones: this.anotacionesRegistradas,
-                        sacks: this.sacksRegistrados,
-                        intercepciones: this.intercepcionesRegistradas
+                        anotaciones: JSON.parse(JSON.stringify(this.anotacionesRegistradas)),
+                        sacks: JSON.parse(JSON.stringify(this.sacksRegistrados)),
+                        intercepciones: JSON.parse(JSON.stringify(this.intercepcionesRegistradas))
                     };
 
                     if (matchIndex !== -1) {
@@ -813,6 +931,7 @@
                         matches.push(matchData);
                     }
 
+                    this.rebuildStatsFromMatches(this.selectedCategory);
                     this.saveToFirebase(true);
                 }
             }));
@@ -1585,15 +1704,20 @@
                                 <h5 class="text-[11px] font-bold text-slate-500 uppercase mb-2">Anotaciones registradas en esta Cédula:</h5>
                                 <div class="space-y-1.5 max-h-40 overflow-y-auto">
                                     <template x-for="(an, idx) in anotacionesRegistradas" :key="'anotacion-' + idx">
-                                        <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs flex items-center justify-between">
+                                        <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs flex items-center justify-between gap-2">
                                             <div>
                                                 <strong class="theme-text" x-text="an.equipo"></strong> • 
                                                 <span>Anotó: <strong>#<span x-text="an.numScore"></span></strong></span>
                                                 <span x-show="an.numPass && an.numPass !== 'N/A'"> (Pase de #<span x-text="an.numPass"></span>)</span>
                                             </div>
-                                            <div class="font-black text-slate-900">
-                                                +<span x-text="an.totalPts"></span> pts
-                                                <span class="text-[10px] text-slate-400 font-normal" x-text="'(TD:' + an.ptsTD + ' + Extra:' + an.ptsExtra + ')'"></span>
+                                            <div class="flex items-center gap-2">
+                                                <div class="font-black text-slate-900">
+                                                    +<span x-text="an.totalPts"></span> pts
+                                                    <span class="text-[10px] text-slate-400 font-normal" x-text="'(TD:' + an.ptsTD + ' + Extra:' + an.ptsExtra + ')'"></span>
+                                                </div>
+                                                <button @click="eliminarAnotacion(idx)" type="button" class="text-red-500 hover:text-red-700 px-1.5 py-0.5 rounded bg-red-50 border border-red-200" title="Quitar anotación">
+                                                    <i class="fa-solid fa-xmark"></i>
+                                                </button>
                                             </div>
                                         </div>
                                     </template>
@@ -1644,12 +1768,17 @@
                                 <h5 class="text-[11px] font-bold text-slate-500 uppercase mb-2">Intercepciones registradas en esta Cédula:</h5>
                                 <div class="space-y-1.5 max-h-32 overflow-y-auto">
                                     <template x-for="(intObj, idx) in intercepcionesRegistradas" :key="'int-reg-' + idx">
-                                        <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs flex items-center justify-between">
+                                        <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs flex items-center justify-between gap-2">
                                             <div>
                                                 <strong class="theme-text" x-text="intObj.equipo"></strong> • 
                                                 <span>Interceptó: <strong>#<span x-text="intObj.numInterceptor"></span></strong></span>
                                             </div>
-                                            <div class="font-black text-slate-900">+1 INT</div>
+                                            <div class="flex items-center gap-2">
+                                                <span class="font-black text-slate-900">+1 INT</span>
+                                                <button @click="eliminarIntercepcion(idx)" type="button" class="text-red-500 hover:text-red-700 px-1.5 py-0.5 rounded bg-red-50 border border-red-200" title="Quitar intercepción">
+                                                    <i class="fa-solid fa-xmark"></i>
+                                                </button>
+                                            </div>
                                         </div>
                                     </template>
                                     <template x-if="intercepcionesRegistradas.length === 0">
@@ -1699,12 +1828,17 @@
                                 <h5 class="text-[11px] font-bold text-slate-500 uppercase mb-2">Sacks registrados en esta Cédula:</h5>
                                 <div class="space-y-1.5 max-h-32 overflow-y-auto">
                                     <template x-for="(sk, idx) in sacksRegistrados" :key="'sack-reg-' + idx">
-                                        <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs flex items-center justify-between">
+                                        <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs flex items-center justify-between gap-2">
                                             <div>
                                                 <strong class="theme-text" x-text="sk.equipo"></strong> • 
                                                 <span>Captura por: <strong>#<span x-text="sk.numSacker"></span></strong></span>
                                             </div>
-                                            <div class="font-black text-slate-900">+1 Sack</div>
+                                            <div class="flex items-center gap-2">
+                                                <span class="font-black text-slate-900">+1 Sack</span>
+                                                <button @click="eliminarSack(idx)" type="button" class="text-red-500 hover:text-red-700 px-1.5 py-0.5 rounded bg-red-50 border border-red-200" title="Quitar sack">
+                                                    <i class="fa-solid fa-xmark"></i>
+                                                </button>
+                                            </div>
                                         </div>
                                     </template>
                                     <template x-if="sacksRegistrados.length === 0">
