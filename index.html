@@ -133,12 +133,12 @@
                 categories: ['Varonil', 'Femenil', 'Mixto'],
 
                 teamsByCategory: {
-                    'Varonil': ['Olympus', 'Spartans', 'Titans', 'Gladiators', 'Cronos', 'Hades', 'Poseidon', 'Zeus', 'Ares'],
-                    'Femenil': ['Valkyries', 'Athena', 'Niké', 'Hécate', 'Artemisa', 'Minerva', 'Olympus Femenil'],
-                    'Mixto': ['Olympus Mixto', 'Titans Mixto', 'Spartans Mixto']
+                    'Varonil': [],
+                    'Femenil': [],
+                    'Mixto': []
                 },
 
-                selectedTeam: 'Olympus',
+                selectedTeam: '',
                 selectedJornada: 'global',
                 jornadaConsulta: '1', 
                 selectedMatchDetail: null, 
@@ -160,7 +160,6 @@
                 },
                 brokenLogos: {},
                 searchQuery: '',
-                tableTeamFilter: 'all',
                 sortKey: 'td',
                 sortDir: 'desc',
                 showSuccessToast: false,
@@ -196,6 +195,10 @@
                 intercepcionesRegistradas: [],
                 asistenciaLocal: [],
                 asistenciaVisita: [],
+                asistenciaSearchLocal: '',
+                asistenciaSearchVisita: '',
+                isSavingCedula: false,
+                cedulaSavedSnapshot: '',
 
                 nuevaAnotacion: {
                     equipo: '',
@@ -243,6 +246,55 @@
                     return this.teamsData[this.selectedCategory]?.[this.cedula.equipoVisita]?.roster || [];
                 },
 
+                filterRosterByQuery(roster, query) {
+                    const q = (query || '').trim().toLowerCase();
+                    if (!q) return roster;
+                    return roster.filter(p =>
+                        String(p.num || '').toLowerCase().includes(q) ||
+                        String(p.name || '').toLowerCase().includes(q) ||
+                        String(p.pos || '').toLowerCase().includes(q)
+                    );
+                },
+
+                get filteredRosterLocalCedula() {
+                    return this.filterRosterByQuery(this.rosterLocalCedula, this.asistenciaSearchLocal);
+                },
+
+                get filteredRosterVisitaCedula() {
+                    return this.filterRosterByQuery(this.rosterVisitaCedula, this.asistenciaSearchVisita);
+                },
+
+                buildCedulaSnapshot() {
+                    return JSON.stringify({
+                        jornada: String(this.cedula.jornada || ''),
+                        fecha: this.cedula.fecha || '',
+                        campo: this.cedula.campo || '',
+                        hora: this.cedula.hora || '',
+                        equipoLocal: this.cedula.equipoLocal || '',
+                        equipoVisita: this.cedula.equipoVisita || '',
+                        marcadorLocal: Number(this.cedula.marcadorLocal || 0),
+                        marcadorVisita: Number(this.cedula.marcadorVisita || 0),
+                        obsReferees: this.cedula.obsReferees || '',
+                        anotaciones: this.anotacionesRegistradas || [],
+                        sacks: this.sacksRegistrados || [],
+                        intercepciones: this.intercepcionesRegistradas || [],
+                        asistenciaLocal: [...(this.asistenciaLocal || [])].map(String).sort(),
+                        asistenciaVisita: [...(this.asistenciaVisita || [])].map(String).sort()
+                    });
+                },
+
+                markCedulaAsSaved() {
+                    this.cedulaSavedSnapshot = this.buildCedulaSnapshot();
+                },
+
+                get hasUnsavedCedulaChanges() {
+                    if (!this.cedula.equipoLocal && !this.cedula.equipoVisita && (this.anotacionesRegistradas || []).length === 0) {
+                        return false;
+                    }
+                    if (!this.cedulaSavedSnapshot) return true;
+                    return this.buildCedulaSnapshot() !== this.cedulaSavedSnapshot;
+                },
+
                 toggleAsistencia(lado, num) {
                     const strNum = String(num);
                     if (lado === 'local') {
@@ -267,6 +319,25 @@
                     else this.asistenciaVisita = nums;
                 },
 
+                marcarGrupoAsistencia(lado, grupo) {
+                    const roster = lado === 'local' ? this.rosterLocalCedula : this.rosterVisitaCedula;
+                    const current = new Set((lado === 'local' ? this.asistenciaLocal : this.asistenciaVisita).map(String));
+                    const g = (grupo || '').toLowerCase();
+
+                    roster.forEach(p => {
+                        const pos = String(p.pos || '').toLowerCase();
+                        let match = false;
+                        if (g === 'qb') match = pos.includes('qb') || pos.includes('quarterback');
+                        else if (g === 'wr') match = pos.includes('wr') || pos.includes('receiver') || pos.includes('receptor') || pos.includes('rb') || pos.includes('running');
+                        else if (g === 'def') match = pos.includes('db') || pos.includes('cb') || pos.includes('fs') || pos.includes('ss') || pos.includes('lb') || pos.includes('def') || pos.includes('safety') || pos.includes('corner');
+                        if (match) current.add(String(p.num));
+                    });
+
+                    const next = Array.from(current);
+                    if (lado === 'local') this.asistenciaLocal = next;
+                    else this.asistenciaVisita = next;
+                },
+
                 resetCedulaEvents() {
                     this.cedula.marcadorLocal = 0;
                     this.cedula.marcadorVisita = 0;
@@ -276,6 +347,9 @@
                     this.intercepcionesRegistradas = [];
                     this.asistenciaLocal = [];
                     this.asistenciaVisita = [];
+                    this.asistenciaSearchLocal = '';
+                    this.asistenciaSearchVisita = '';
+                    this.markCedulaAsSaved();
                 },
 
                 recalculateCedulaScore() {
@@ -318,6 +392,7 @@
                                 this.cedula.marcadorLocal = Number(match.marcadorLocal || 0);
                                 this.cedula.marcadorVisita = Number(match.marcadorVisita || 0);
                             }
+                            this.markCedulaAsSaved();
                         } else {
                             this.resetCedulaEvents();
                         }
@@ -344,6 +419,7 @@
                         this.cedula.marcadorLocal = Number(match.marcadorLocal || 0);
                         this.cedula.marcadorVisita = Number(match.marcadorVisita || 0);
                     }
+                    this.markCedulaAsSaved();
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                 },
 
@@ -746,7 +822,6 @@
                     if (teams.length > 0) {
                         this.selectedTeam = teams[0];
                     }
-                    this.tableTeamFilter = 'all';
                     this.cedula.equipoLocal = '';
                     this.cedula.equipoVisita = '';
                     this.resetCedulaEvents();
@@ -810,6 +885,13 @@
                     if (!this.isLoggedIn) { this.showLoginModal = true; return; }
                     const team = this.selectedTeam;
                     if (!team) return;
+
+                    const catMatches = this.matchesHistory[this.selectedCategory] || [];
+                    const matchesWithTeam = catMatches.filter(m => m.equipoLocal === team || m.equipoVisita === team);
+                    if (matchesWithTeam.length > 0) {
+                        alert(`No se puede eliminar "${team}" porque tiene ${matchesWithTeam.length} partido(s) registrado(s) en el historial de ${this.selectedCategory}. Elimina o reasigna primero esos partidos para no romper la tabla de posiciones.`);
+                        return;
+                    }
 
                     if (!confirm(`¿Eliminar el equipo "${team}" de la categoría ${this.selectedCategory}? Se borrará su roster y sus estadísticas locales.`)) return;
 
@@ -1006,6 +1088,7 @@
                                     asistencias: 0,
                                     pasesTD: 0,
                                     td: 0,
+                                    extra: 0,
                                     intercepcion: 0,
                                     sacks: 0
                                 };
@@ -1019,6 +1102,7 @@
                                         }
                                         stats.pasesTD += Number(pData.pasesTD || 0);
                                         stats.td += Number(pData.td || 0);
+                                        stats.extra += Number(pData.extra || 0);
                                         stats.intercepcion += Number(pData.intercepcion || 0);
                                         stats.sacks += Number(pData.sacks || 0);
                                     }
@@ -1103,9 +1187,6 @@
 
                 get filteredTablePlayers() {
                     let list = this.allCategoryPlayersConsolidated;
-                    if (this.tableTeamFilter && this.tableTeamFilter !== 'all') {
-                        list = list.filter(p => p.team === this.tableTeamFilter);
-                    }
                     if (this.searchQuery.trim()) {
                         const q = this.searchQuery.toLowerCase();
                         list = list.filter(p =>
@@ -1116,6 +1197,45 @@
                         );
                     }
                     return this.sortPlayersList(list);
+                },
+
+                syncTeamsByCategoryFromCloud(cloudTeamsByCategory) {
+                    const merged = {
+                        'Varonil': [],
+                        'Femenil': [],
+                        'Mixto': []
+                    };
+
+                    const pushUnique = (cat, name) => {
+                        const clean = String(name || '').trim();
+                        if (!clean) return;
+                        if (!merged[cat]) merged[cat] = [];
+                        if (!merged[cat].some(t => t.toLowerCase() === clean.toLowerCase())) {
+                            merged[cat].push(clean);
+                        }
+                    };
+
+                    this.categories.forEach(cat => {
+                        const fromDb = cloudTeamsByCategory?.[cat];
+                        if (Array.isArray(fromDb)) {
+                            fromDb.forEach(t => pushUnique(cat, t));
+                        } else if (fromDb && typeof fromDb === 'object') {
+                            Object.values(fromDb).forEach(t => pushUnique(cat, t));
+                        }
+
+                        Object.keys(this.teamsData?.[cat] || {}).forEach(t => pushUnique(cat, t));
+
+                        (this.matchesHistory?.[cat] || []).forEach(m => {
+                            pushUnique(cat, m.equipoLocal);
+                            pushUnique(cat, m.equipoVisita);
+                        });
+                    });
+
+                    this.teamsByCategory = merged;
+                    const activeList = this.currentTeams;
+                    if (!this.selectedTeam || !activeList.includes(this.selectedTeam)) {
+                        this.selectedTeam = activeList[0] || '';
+                    }
                 },
 
                 init() {
@@ -1140,9 +1260,11 @@
                                     this.minAsistenciasPlayoffs = Number(data.minAsistenciasPlayoffs);
                                 }
                                 if (data.teamsData) this.teamsData = data.teamsData;
-                                if (data.teamsByCategory) this.teamsByCategory = data.teamsByCategory;
                                 if (data.matchesHistory) {
                                     this.matchesHistory = data.matchesHistory;
+                                }
+                                this.syncTeamsByCategoryFromCloud(data.teamsByCategory);
+                                if (data.matchesHistory) {
                                     this.categories.forEach(cat => this.rebuildStatsFromMatches(cat));
                                 }
                             }
@@ -1206,6 +1328,7 @@
 
                 saveCedulaAndMatch() {
                     if (!this.isLoggedIn) { this.showLoginModal = true; return; }
+                    if (this.isSavingCedula) return;
                     
                     if (!this.cedula.equipoLocal || !this.cedula.equipoVisita) {
                         alert("Debes seleccionar el Equipo Local y Visita.");
@@ -1216,6 +1339,7 @@
                         alert("El equipo local y visita no pueden ser el mismo.");
                         return;
                     }
+                    this.isSavingCedula = true;
 
                     if (!this.matchesHistory[this.selectedCategory]) {
                         this.matchesHistory[this.selectedCategory] = [];
@@ -1260,7 +1384,41 @@
                     }
 
                     this.rebuildStatsFromMatches(this.selectedCategory);
-                    this.saveToFirebase(true);
+                    if (db) {
+                        const payloadConfig = {
+                            name: (this.leagueConfig.name || 'LEXFA FLAG MEX').trim(),
+                            season: String(this.leagueConfig.season || '2026').trim(),
+                            logoUrl: (this.leagueConfig.logoUrl || '/logo/lexfa.jpeg').trim(),
+                            playoffMinGames: Number(this.minAsistenciasPlayoffs || this.leagueConfig.playoffMinGames || 4),
+                            scoringRules: {
+                                tdDefault: Number(this.leagueConfig.scoringRules?.tdDefault ?? 6),
+                                tdAlt: Number(this.leagueConfig.scoringRules?.tdAlt ?? 5),
+                                safety: Number(this.leagueConfig.scoringRules?.safety ?? 2),
+                                extra1: Number(this.leagueConfig.scoringRules?.extra1 ?? 1),
+                                extra2: Number(this.leagueConfig.scoringRules?.extra2 ?? 2),
+                                extra3: Number(this.leagueConfig.scoringRules?.extra3 ?? 3)
+                            }
+                        };
+                        db.ref('lexfa_stats').set({
+                            leagueConfig: payloadConfig,
+                            minAsistenciasPlayoffs: payloadConfig.playoffMinGames,
+                            teamsData: this.teamsData,
+                            teamsByCategory: this.teamsByCategory,
+                            matchesHistory: this.matchesHistory
+                        }).then(() => {
+                            this.markCedulaAsSaved();
+                            this.toastMessage = '¡Cédula guardada y sincronizada!';
+                            this.showSuccessToast = true;
+                            setTimeout(() => { this.showSuccessToast = false; }, 3000);
+                        }).catch(() => {
+                            alert("Error al guardar en la nube.");
+                        }).finally(() => {
+                            this.isSavingCedula = false;
+                        });
+                    } else {
+                        this.markCedulaAsSaved();
+                        this.isSavingCedula = false;
+                    }
                 }
             }));
         });
@@ -1568,15 +1726,6 @@
                         <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
                         <input type="text" x-model="searchQuery" placeholder="Buscar jugador, equipo o número..." class="w-full bg-white border border-slate-200 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-900 focus:outline-none focus:border-slate-400 shadow-sm">
                     </div>
-                    <div class="flex items-center gap-2">
-                        <span class="text-xs font-bold text-slate-600 uppercase whitespace-nowrap">Equipo:</span>
-                        <select x-model="tableTeamFilter" class="bg-white border theme-border theme-text text-xs font-bold rounded-xl px-3 py-2 focus:outline-none cursor-pointer shadow-sm">
-                            <option value="all">Todos los equipos (<span x-text="selectedCategory"></span>)</option>
-                            <template x-for="t in currentTeams" :key="'tbl-team-' + t">
-                                <option :value="t" x-text="t"></option>
-                            </template>
-                        </select>
-                    </div>
                 </div>
 
                 <div class="light-card rounded-2xl overflow-hidden shadow-sm theme-border">
@@ -1647,7 +1796,7 @@
                                         <td colspan="9" class="py-10 px-4 text-center text-slate-400">
                                             <i class="fa-regular fa-face-meh text-2xl mb-2 block text-slate-300"></i>
                                             <p class="text-xs font-semibold">No se encontraron jugadores con esos filtros.</p>
-                                            <p class="text-[11px] mt-1">Prueba cambiando el equipo o limpiando el buscador.</p>
+                                            <p class="text-[11px] mt-1">Prueba limpiando el buscador o cambiando de categoría.</p>
                                         </td>
                                     </tr>
                                 </template>
@@ -2000,9 +2149,18 @@
                                 </div>
                             </div>
 
-                            <button @click="saveCedulaAndMatch()" class="theme-gradient text-white font-extrabold text-xs sm:text-sm px-5 py-2.5 rounded-2xl shadow-md hover:scale-105 transition flex items-center gap-2">
-                                <i class="fa-solid fa-cloud-arrow-up text-base"></i> Guardar Cédula
-                            </button>
+                            <div class="flex items-center gap-2.5">
+                                <span x-show="hasUnsavedCedulaChanges" x-cloak class="text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1">
+                                    <i class="fa-solid fa-circle text-[7px]"></i> Cambios sin guardar
+                                </span>
+                                <span x-show="!hasUnsavedCedulaChanges && cedula.equipoLocal && cedula.equipoVisita" x-cloak class="text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
+                                    <i class="fa-solid fa-check"></i> Guardado
+                                </span>
+                                <button @click="saveCedulaAndMatch()" :disabled="isSavingCedula" :class="isSavingCedula ? 'opacity-60 cursor-not-allowed' : 'hover:scale-105'" class="theme-gradient text-white font-extrabold text-xs sm:text-sm px-5 py-2.5 rounded-2xl shadow-md transition flex items-center gap-2">
+                                    <i class="fa-solid text-base" :class="isSavingCedula ? 'fa-spinner fa-spin' : 'fa-cloud-arrow-up'"></i>
+                                    <span x-text="isSavingCedula ? 'Guardando...' : 'Guardar Cédula'"></span>
+                                </button>
+                            </div>
                         </div>
 
                         <!-- ENCABEZADO CÉDULA -->
@@ -2087,8 +2245,17 @@
                                             </div>
                                         </div>
 
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <div class="relative flex-1 min-w-[140px]">
+                                                <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[10px]"></i>
+                                                <input type="text" x-model="asistenciaSearchLocal" placeholder="Filtrar #, nombre o pos..." class="w-full bg-slate-50 border border-slate-200 rounded-lg pl-7 pr-2 py-1 text-[11px] focus:outline-none focus:border-slate-400">
+                                            </div>
+                                            <button type="button" @click="marcarGrupoAsistencia('local', 'qb')" class="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold hover:bg-blue-100">+QB</button>
+                                            <button type="button" @click="marcarGrupoAsistencia('local', 'wr')" class="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold hover:bg-emerald-100">+WR/RB</button>
+                                            <button type="button" @click="marcarGrupoAsistencia('local', 'def')" class="px-2 py-1 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-bold hover:bg-purple-100">+DEF</button>
+                                        </div>
                                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto">
-                                            <template x-for="p in rosterLocalCedula" :key="'asist-loc-' + p.num">
+                                            <template x-for="p in filteredRosterLocalCedula" :key="'asist-loc-' + p.num">
                                                 <label :class="asistenciaLocal.includes(String(p.num)) ? 'theme-bg-soft theme-border text-slate-900' : 'bg-slate-50 border-slate-200 text-slate-500'"
                                                        class="flex items-center gap-2 p-2 rounded-xl border text-xs font-bold cursor-pointer select-none transition">
                                                     <input type="checkbox"
@@ -2118,8 +2285,17 @@
                                             </div>
                                         </div>
 
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <div class="relative flex-1 min-w-[140px]">
+                                                <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[10px]"></i>
+                                                <input type="text" x-model="asistenciaSearchVisita" placeholder="Filtrar #, nombre o pos..." class="w-full bg-slate-50 border border-slate-200 rounded-lg pl-7 pr-2 py-1 text-[11px] focus:outline-none focus:border-slate-400">
+                                            </div>
+                                            <button type="button" @click="marcarGrupoAsistencia('visita', 'qb')" class="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold hover:bg-blue-100">+QB</button>
+                                            <button type="button" @click="marcarGrupoAsistencia('visita', 'wr')" class="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold hover:bg-emerald-100">+WR/RB</button>
+                                            <button type="button" @click="marcarGrupoAsistencia('visita', 'def')" class="px-2 py-1 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-bold hover:bg-purple-100">+DEF</button>
+                                        </div>
                                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto">
-                                            <template x-for="p in rosterVisitaCedula" :key="'asist-vis-' + p.num">
+                                            <template x-for="p in filteredRosterVisitaCedula" :key="'asist-vis-' + p.num">
                                                 <label :class="asistenciaVisita.includes(String(p.num)) ? 'theme-bg-soft theme-border text-slate-900' : 'bg-slate-50 border-slate-200 text-slate-500'"
                                                        class="flex items-center gap-2 p-2 rounded-xl border text-xs font-bold cursor-pointer select-none transition">
                                                     <input type="checkbox"
