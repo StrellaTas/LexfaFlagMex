@@ -105,6 +105,7 @@
         ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
 
         .contenedor-logo img { width: 44px; height: 44px; object-fit: contain; display: block; }
+        .tabular-nums { font-variant-numeric: tabular-nums; }
 
         input[type="number"]::-webkit-outer-spin-button,
         input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
@@ -159,6 +160,9 @@
                 },
                 brokenLogos: {},
                 searchQuery: '',
+                tableTeamFilter: 'all',
+                sortKey: 'td',
+                sortDir: 'desc',
                 showSuccessToast: false,
                 toastMessage: '¡Sincronizado con la base de datos correctamente!',
                 selectedPlayer: null,
@@ -742,6 +746,7 @@
                     if (teams.length > 0) {
                         this.selectedTeam = teams[0];
                     }
+                    this.tableTeamFilter = 'all';
                     this.cedula.equipoLocal = '';
                     this.cedula.equipoVisita = '';
                     this.resetCedulaEvents();
@@ -1055,14 +1060,62 @@
                         .slice(0, 5);
                 },
 
+                setSort(key) {
+                    if (this.sortKey === key) {
+                        this.sortDir = this.sortDir === 'desc' ? 'asc' : 'desc';
+                    } else {
+                        this.sortKey = key;
+                        this.sortDir = key === 'name' || key === 'team' ? 'asc' : 'desc';
+                    }
+                },
+
+                sortIcon(key) {
+                    if (this.sortKey !== key) return 'fa-sort text-slate-300';
+                    return this.sortDir === 'desc' ? 'fa-sort-down theme-text' : 'fa-sort-up theme-text';
+                },
+
+                sortPlayersList(list) {
+                    const key = this.sortKey || 'td';
+                    const dir = this.sortDir === 'asc' ? 1 : -1;
+                    return [...list].sort((a, b) => {
+                        if (key === 'name' || key === 'team') {
+                            return String(a[key] || '').localeCompare(String(b[key] || '')) * dir;
+                        }
+                        const valA = Number(a[key] || 0);
+                        const valB = Number(b[key] || 0);
+                        if (valA !== valB) return (valA - valB) * dir;
+                        return String(a.name || '').localeCompare(String(b.name || ''));
+                    });
+                },
+
                 get filteredPlayers() {
-                    if (!this.searchQuery.trim()) return this.currentPlayers;
-                    const q = this.searchQuery.toLowerCase();
-                    return this.currentPlayers.filter(p => 
-                        p.name.toLowerCase().includes(q) || 
-                        p.pos.toLowerCase().includes(q) || 
-                        p.num.toString().includes(q)
-                    );
+                    let list = this.currentPlayers;
+                    if (this.searchQuery.trim()) {
+                        const q = this.searchQuery.toLowerCase();
+                        list = list.filter(p =>
+                            p.name.toLowerCase().includes(q) ||
+                            p.pos.toLowerCase().includes(q) ||
+                            p.num.toString().includes(q)
+                        );
+                    }
+                    return this.sortPlayersList(list);
+                },
+
+                get filteredTablePlayers() {
+                    let list = this.allCategoryPlayersConsolidated;
+                    if (this.tableTeamFilter && this.tableTeamFilter !== 'all') {
+                        list = list.filter(p => p.team === this.tableTeamFilter);
+                    }
+                    if (this.searchQuery.trim()) {
+                        const q = this.searchQuery.toLowerCase();
+                        list = list.filter(p =>
+                            p.name.toLowerCase().includes(q) ||
+                            p.pos.toLowerCase().includes(q) ||
+                            p.team.toLowerCase().includes(q) ||
+                            p.num.toString().includes(q)
+                        );
+                    }
+                    return this.sortPlayersList(list);
                 },
 
                 init() {
@@ -1510,29 +1563,56 @@
             </div>
 
             <div x-show="tableSubTab === 'players'" class="space-y-4">
-                <div class="relative max-w-md">
-                    <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
-                    <input type="text" x-model="searchQuery" placeholder="Buscar jugador o número..." class="w-full bg-white border border-slate-200 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-900 focus:outline-none focus:border-slate-400 shadow-sm">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="relative flex-1 max-w-md">
+                        <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                        <input type="text" x-model="searchQuery" placeholder="Buscar jugador, equipo o número..." class="w-full bg-white border border-slate-200 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-900 focus:outline-none focus:border-slate-400 shadow-sm">
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs font-bold text-slate-600 uppercase whitespace-nowrap">Equipo:</span>
+                        <select x-model="tableTeamFilter" class="bg-white border theme-border theme-text text-xs font-bold rounded-xl px-3 py-2 focus:outline-none cursor-pointer shadow-sm">
+                            <option value="all">Todos los equipos (<span x-text="selectedCategory"></span>)</option>
+                            <template x-for="t in currentTeams" :key="'tbl-team-' + t">
+                                <option :value="t" x-text="t"></option>
+                            </template>
+                        </select>
+                    </div>
                 </div>
 
                 <div class="light-card rounded-2xl overflow-hidden shadow-sm theme-border">
                     <div class="overflow-x-auto">
                         <table class="w-full text-xs text-left text-slate-700">
                             <thead>
-                                <tr class="bg-slate-100 text-slate-600 text-[10px] uppercase border-b border-slate-200 text-center font-bold">
+                                <tr class="bg-slate-100 text-slate-600 text-[10px] uppercase border-b border-slate-200 text-center font-bold select-none">
                                     <th class="py-3 px-4 text-left">Foto / #</th>
-                                    <th class="py-3 px-4 text-left">Jugador</th>
-                                    <th class="py-3 px-4 text-left">Posición</th>
-                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text">Asistencias / Playoffs</th>
-                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text">Pases TD</th>
-                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text">Touchdowns (TD)</th>
-                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text">Puntos Extra</th>
-                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text">Intercepciones (INT)</th>
-                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text">Sacks</th>
+                                    <th class="py-3 px-4 text-left cursor-pointer hover:text-slate-900" @click="setSort('name')">
+                                        Jugador <i class="fa-solid ml-1" :class="sortIcon('name')"></i>
+                                    </th>
+                                    <th class="py-3 px-4 text-left cursor-pointer hover:text-slate-900" @click="setSort('team')">
+                                        Equipo <i class="fa-solid ml-1" :class="sortIcon('team')"></i>
+                                    </th>
+                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text cursor-pointer hover:opacity-80" @click="setSort('asistencias')">
+                                        Asist. / Playoffs <i class="fa-solid ml-1" :class="sortIcon('asistencias')"></i>
+                                    </th>
+                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text cursor-pointer hover:opacity-80" @click="setSort('pasesTD')">
+                                        Pases TD <i class="fa-solid ml-1" :class="sortIcon('pasesTD')"></i>
+                                    </th>
+                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text cursor-pointer hover:opacity-80" @click="setSort('td')">
+                                        TD <i class="fa-solid ml-1" :class="sortIcon('td')"></i>
+                                    </th>
+                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text cursor-pointer hover:opacity-80" @click="setSort('extra')">
+                                        Extra <i class="fa-solid ml-1" :class="sortIcon('extra')"></i>
+                                    </th>
+                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text cursor-pointer hover:opacity-80" @click="setSort('intercepcion')">
+                                        INT <i class="fa-solid ml-1" :class="sortIcon('intercepcion')"></i>
+                                    </th>
+                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text cursor-pointer hover:opacity-80" @click="setSort('sacks')">
+                                        Sacks <i class="fa-solid ml-1" :class="sortIcon('sacks')"></i>
+                                    </th>
                                 </tr>
                             </thead>
-                            <tbody class="divide-y divide-slate-100 font-medium">
-                                <template x-for="p in filteredPlayers" :key="p.num + p.name">
+                            <tbody class="divide-y divide-slate-100 font-medium tabular-nums">
+                                <template x-for="p in filteredTablePlayers" :key="p.team + '-' + p.num + '-' + p.name">
                                     <tr class="hover:bg-slate-50 transition">
                                         <td class="py-3 px-4 flex items-center gap-2 font-extrabold theme-text">
                                             <div class="w-8 h-8 rounded-full bg-slate-200 overflow-hidden flex items-center justify-center shrink-0 border border-slate-300">
@@ -1541,13 +1621,16 @@
                                             </div>
                                             <span x-text="'#' + p.num"></span>
                                         </td>
-                                        <td class="py-3 px-4 font-bold text-slate-900" x-text="p.name"></td>
-                                        <td class="py-3 px-4 text-slate-500" x-text="p.pos"></td>
+                                        <td class="py-3 px-4">
+                                            <div class="font-bold text-slate-900" x-text="p.name"></div>
+                                            <div class="text-[10px] text-slate-500" x-text="p.pos"></div>
+                                        </td>
+                                        <td class="py-3 px-4 font-semibold text-slate-600" x-text="p.team"></td>
                                         <td class="py-3 px-4 text-center">
-                                            <div class="inline-flex items-center gap-1.5">
-                                                <span class="font-black text-slate-900" x-text="(p.asistencias || 0) + '/' + minAsistenciasPlayoffs"></span>
+                                            <div class="inline-flex flex-col sm:flex-row items-center gap-1 sm:gap-1.5 leading-tight">
+                                                <span class="font-black text-slate-900 tabular-nums" x-text="(p.asistencias || 0) + '/' + minAsistenciasPlayoffs"></span>
                                                 <span :class="p.calificaPlayoffs ? 'bg-green-100 text-green-700 border-green-300' : 'bg-amber-100 text-amber-700 border-amber-300'"
-                                                      class="text-[10px] font-extrabold px-2 py-0.5 rounded-full border"
+                                                      class="text-[10px] font-extrabold px-2 py-0.5 rounded-full border whitespace-nowrap"
                                                       x-text="p.calificaPlayoffs ? 'Elegible' : 'Faltan ' + Math.max(0, minAsistenciasPlayoffs - (p.asistencias || 0))">
                                                 </span>
                                             </div>
@@ -1557,6 +1640,15 @@
                                         <td class="py-3 px-4 text-center font-bold text-slate-800" x-text="p.extra || 0"></td>
                                         <td class="py-3 px-4 text-center font-bold text-slate-800" x-text="p.intercepcion || 0"></td>
                                         <td class="py-3 px-4 text-center font-bold text-slate-800" x-text="p.sacks || 0"></td>
+                                    </tr>
+                                </template>
+                                <template x-if="filteredTablePlayers.length === 0">
+                                    <tr>
+                                        <td colspan="9" class="py-10 px-4 text-center text-slate-400">
+                                            <i class="fa-regular fa-face-meh text-2xl mb-2 block text-slate-300"></i>
+                                            <p class="text-xs font-semibold">No se encontraron jugadores con esos filtros.</p>
+                                            <p class="text-[11px] mt-1">Prueba cambiando el equipo o limpiando el buscador.</p>
+                                        </td>
                                     </tr>
                                 </template>
                             </tbody>
@@ -1720,19 +1812,33 @@
                     <div class="overflow-x-auto">
                         <table class="w-full text-xs text-left text-slate-700">
                             <thead>
-                                <tr class="bg-slate-100 text-slate-600 text-[10px] uppercase border-b border-slate-200 text-center font-bold">
+                                <tr class="bg-slate-100 text-slate-600 text-[10px] uppercase border-b border-slate-200 text-center font-bold select-none">
                                     <th class="py-3 px-4 text-left">Foto / #</th>
-                                    <th class="py-3 px-4 text-left">Jugador</th>
+                                    <th class="py-3 px-4 text-left cursor-pointer hover:text-slate-900" @click="setSort('name')">
+                                        Jugador <i class="fa-solid ml-1" :class="sortIcon('name')"></i>
+                                    </th>
                                     <th class="py-3 px-4 text-left">Posición</th>
-                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text">Asistencias / Playoffs</th>
-                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text">Pases TD</th>
-                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text">Touchdowns (TD)</th>
-                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text">Puntos Extra</th>
-                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text">Intercepciones (INT)</th>
-                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text">Sacks</th>
+                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text cursor-pointer hover:opacity-80" @click="setSort('asistencias')">
+                                        Asist. / Playoffs <i class="fa-solid ml-1" :class="sortIcon('asistencias')"></i>
+                                    </th>
+                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text cursor-pointer hover:opacity-80" @click="setSort('pasesTD')">
+                                        Pases TD <i class="fa-solid ml-1" :class="sortIcon('pasesTD')"></i>
+                                    </th>
+                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text cursor-pointer hover:opacity-80" @click="setSort('td')">
+                                        TD <i class="fa-solid ml-1" :class="sortIcon('td')"></i>
+                                    </th>
+                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text cursor-pointer hover:opacity-80" @click="setSort('extra')">
+                                        Extra <i class="fa-solid ml-1" :class="sortIcon('extra')"></i>
+                                    </th>
+                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text cursor-pointer hover:opacity-80" @click="setSort('intercepcion')">
+                                        INT <i class="fa-solid ml-1" :class="sortIcon('intercepcion')"></i>
+                                    </th>
+                                    <th class="py-3 px-4 text-center theme-bg-soft theme-text cursor-pointer hover:opacity-80" @click="setSort('sacks')">
+                                        Sacks <i class="fa-solid ml-1" :class="sortIcon('sacks')"></i>
+                                    </th>
                                 </tr>
                             </thead>
-                            <tbody class="divide-y divide-slate-100 font-medium">
+                            <tbody class="divide-y divide-slate-100 font-medium tabular-nums">
                                 <template x-for="p in filteredPlayers" :key="'stat-p-' + p.num">
                                     <tr class="hover:bg-slate-50 transition">
                                         <td class="py-3 px-4 flex items-center gap-2 font-extrabold theme-text">
@@ -1745,10 +1851,10 @@
                                         <td class="py-3 px-4 font-bold text-slate-900" x-text="p.name"></td>
                                         <td class="py-3 px-4 text-slate-500" x-text="p.pos"></td>
                                         <td class="py-3 px-4 text-center">
-                                            <div class="inline-flex items-center gap-1.5">
-                                                <span class="font-black text-slate-900" x-text="(p.asistencias || 0) + '/' + minAsistenciasPlayoffs"></span>
+                                            <div class="inline-flex flex-col sm:flex-row items-center gap-1 sm:gap-1.5 leading-tight">
+                                                <span class="font-black text-slate-900 tabular-nums" x-text="(p.asistencias || 0) + '/' + minAsistenciasPlayoffs"></span>
                                                 <span :class="p.calificaPlayoffs ? 'bg-green-100 text-green-700 border-green-300' : 'bg-amber-100 text-amber-700 border-amber-300'"
-                                                      class="text-[10px] font-extrabold px-2 py-0.5 rounded-full border"
+                                                      class="text-[10px] font-extrabold px-2 py-0.5 rounded-full border whitespace-nowrap"
                                                       x-text="p.calificaPlayoffs ? 'Elegible' : 'Faltan ' + Math.max(0, minAsistenciasPlayoffs - (p.asistencias || 0))">
                                                 </span>
                                             </div>
@@ -1758,6 +1864,14 @@
                                         <td class="py-3 px-4 text-center font-bold text-slate-800" x-text="p.extra || 0"></td>
                                         <td class="py-3 px-4 text-center font-bold text-slate-800" x-text="p.intercepcion || 0"></td>
                                         <td class="py-3 px-4 text-center font-bold text-slate-800" x-text="p.sacks || 0"></td>
+                                    </tr>
+                                </template>
+                                <template x-if="filteredPlayers.length === 0">
+                                    <tr>
+                                        <td colspan="9" class="py-10 px-4 text-center text-slate-400">
+                                            <i class="fa-regular fa-face-meh text-2xl mb-2 block text-slate-300"></i>
+                                            <p class="text-xs font-semibold">No hay jugadores que coincidan en <strong x-text="selectedTeam"></strong>.</p>
+                                        </td>
                                     </tr>
                                 </template>
                             </tbody>
@@ -2372,37 +2486,6 @@
                                     <p class="text-xs text-slate-500">Alta, edición con fotografía y validación de plantillas de jugadores.</p>
                                 </div>
                             </div>
-                            
-                            <!-- PANEL PARA AGREGAR / ELIMINAR EQUIPOS -->
-                            <div class="bg-slate-900 text-white p-4 rounded-2xl border border-slate-700 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow">
-                                <div class="flex items-center gap-2 text-xs">
-                                    <i class="fa-solid fa-shield-halved theme-text text-lg"></i>
-                                    <div>
-                                        <span class="font-brand font-black uppercase block">Gestión de Equipos (<span x-text="selectedCategory"></span>)</span>
-                                        <span class="text-[10px] text-slate-400">Agrega un nuevo equipo a esta categoría o elimina el seleccionado.</span>
-                                    </div>
-                                </div>
-
-                                <div class="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-                                    <input type="text"
-                                        x-model="newTeamName"
-                                        @keyup.enter="addNewTeam()"
-                                        placeholder="Nombre del nuevo equipo..."
-                                        class="bg-slate-800 border border-slate-600 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-white w-full sm:w-56">
-                                    <button type="button"
-                                            @click="addNewTeam()"
-                                            class="theme-gradient text-white font-extrabold text-xs px-4 py-2 rounded-xl shadow hover:scale-105 transition flex items-center gap-1.5 shrink-0">
-                                        <i class="fa-solid fa-plus"></i> Agregar Equipo
-                                    </button>
-                                    <button type="button"
-                                            @click="deleteCurrentTeam()"
-                                            x-show="selectedTeam"
-                                            class="bg-red-600 hover:bg-red-500 text-white font-bold text-xs px-3 py-2 rounded-xl transition flex items-center gap-1 shrink-0"
-                                            title="Eliminar equipo seleccionado">
-                                        <i class="fa-solid fa-trash-can"></i>
-                                    </button>
-                                </div>
-                            </div>
 
                             <div class="flex items-center gap-2">
                                 <select x-model="selectedTeam" class="bg-white border theme-border theme-text text-xs sm:text-sm font-bold rounded-xl px-3 py-2 focus:outline-none cursor-pointer shadow-sm">
@@ -2410,6 +2493,37 @@
                                         <option :value="t" x-text="t" class="bg-white text-slate-900"></option>
                                     </template>
                                 </select>
+                            </div>
+                        </div>
+
+                        <!-- PANEL PARA AGREGAR / ELIMINAR EQUIPOS -->
+                        <div class="bg-slate-900 text-white p-4 rounded-2xl border border-slate-700 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow">
+                            <div class="flex items-center gap-2 text-xs">
+                                <i class="fa-solid fa-shield-halved theme-text text-lg"></i>
+                                <div>
+                                    <span class="font-brand font-black uppercase block">Gestión de Equipos (<span x-text="selectedCategory"></span>)</span>
+                                    <span class="text-[10px] text-slate-400">Agrega un nuevo equipo a esta categoría o elimina el seleccionado.</span>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                                <input type="text"
+                                       x-model="newTeamName"
+                                       @keyup.enter="addNewTeam()"
+                                       placeholder="Nombre del nuevo equipo..."
+                                       class="bg-slate-800 border border-slate-600 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-white w-full sm:w-56">
+                                <button type="button"
+                                        @click="addNewTeam()"
+                                        class="theme-gradient text-white font-extrabold text-xs px-4 py-2 rounded-xl shadow hover:scale-105 transition flex items-center gap-1.5 shrink-0">
+                                    <i class="fa-solid fa-plus"></i> Agregar Equipo
+                                </button>
+                                <button type="button"
+                                        @click="deleteCurrentTeam()"
+                                        x-show="selectedTeam"
+                                        class="bg-red-600 hover:bg-red-500 text-white font-bold text-xs px-3 py-2 rounded-xl transition flex items-center gap-1 shrink-0"
+                                        title="Eliminar equipo seleccionado">
+                                    <i class="fa-solid fa-trash-can"></i>
+                                </button>
                             </div>
                         </div>
 
