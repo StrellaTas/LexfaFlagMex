@@ -218,6 +218,8 @@
                     marcadorLocal: 0,
                     equipoVisita: '',
                     marcadorVisita: 0,
+                    mvpEquipo: '',
+                    mvpJugador: '',
                     obsReferees: ''
                 },
 
@@ -308,6 +310,8 @@
                         equipoVisita: this.cedula.equipoVisita || '',
                         marcadorLocal: Number(this.cedula.marcadorLocal || 0),
                         marcadorVisita: Number(this.cedula.marcadorVisita || 0),
+                        mvpEquipo: this.cedula.mvpEquipo || '',
+                        mvpJugador: this.cedula.mvpJugador || '',
                         obsReferees: this.cedula.obsReferees || '',
                         anotaciones: this.anotacionesRegistradas || [],
                         sacks: this.sacksRegistrados || [],
@@ -375,6 +379,8 @@
                 resetCedulaEvents() {
                     this.cedula.marcadorLocal = 0;
                     this.cedula.marcadorVisita = 0;
+                    this.cedula.mvpEquipo = '';
+                    this.cedula.mvpJugador = '';
                     this.cedula.obsReferees = '';
                     this.anotacionesRegistradas = [];
                     this.sacksRegistrados = [];
@@ -415,7 +421,11 @@
                             this.cedula.fecha = match.fecha || new Date().toISOString().split('T')[0];
                             this.cedula.campo = match.campo || 'Campo 1';
                             this.cedula.hora = match.hora || '08:00';
-                            this.cedula.obsReferees = match.obsReferees || '';
+                            this.cedula.mvpEquipo = match.mvpEquipo || '';
+                            this.cedula.mvpJugador = match.mvpJugador || '';
+                            this.cedula.mvpEquipo = match.mvpEquipo || '';
+                    this.cedula.mvpJugador = match.mvpJugador || '';
+                    this.cedula.obsReferees = match.obsReferees || '';
                             this.anotacionesRegistradas = match.anotaciones ? JSON.parse(JSON.stringify(match.anotaciones)) : [];
                             this.sacksRegistrados = match.sacks ? JSON.parse(JSON.stringify(match.sacks)) : [];
                             this.intercepcionesRegistradas = match.intercepciones ? JSON.parse(JSON.stringify(match.intercepciones)) : [];
@@ -442,6 +452,8 @@
                     this.cedula.hora = match.hora || '08:00';
                     this.cedula.equipoLocal = match.equipoLocal || '';
                     this.cedula.equipoVisita = match.equipoVisita || '';
+                    this.cedula.mvpEquipo = match.mvpEquipo || '';
+                    this.cedula.mvpJugador = match.mvpJugador || '';
                     this.cedula.obsReferees = match.obsReferees || '';
                     this.anotacionesRegistradas = match.anotaciones ? JSON.parse(JSON.stringify(match.anotaciones)) : [];
                     this.sacksRegistrados = match.sacks ? JSON.parse(JSON.stringify(match.sacks)) : [];
@@ -507,7 +519,7 @@
                         const list = this.teamsData[cat][equipo].jornadas[jKey];
                         let pData = list.find(p => String(p.num) === String(num));
                         if (!pData) {
-                            pData = { num: String(num), asistencias: 0, pasesTD: 0, td: 0, extra: 0, intercepcion: 0, sacks: 0 };
+                            pData = { num: String(num), asistencias: 0, pasesTD: 0, td: 0, extra: 0, intercepcion: 0, sacks: 0, mvps: 0 };
                             list.push(pData);
                         }
                         pData[statKey] = Number(pData[statKey] || 0) + Number(qty);
@@ -544,6 +556,10 @@
                         (m.intercepciones || []).forEach(intObj => {
                             addStat(j, intObj.equipo, intObj.numInterceptor, 'intercepcion', 1);
                         });
+
+                        if (m.mvpEquipo && m.mvpJugador) {
+                            addStat(j, m.mvpEquipo, m.mvpJugador, 'mvps', 1);
+                        }
                     });
                 },
 
@@ -582,7 +598,7 @@
 
                     return roster.map(p => {
                         if (isCurrentMatch) {
-                            let pasesTD = 0, td = 0, extra = 0, intercepcion = 0, sacks = 0;
+                            let pasesTD = 0, td = 0, extra = 0, intercepcion = 0, sacks = 0, mvps = 0;
                             const asistio = teamName === this.cedula.equipoLocal
                                 ? this.asistenciaLocal.includes(String(p.num))
                                 : this.asistenciaVisita.includes(String(p.num));
@@ -606,6 +622,10 @@
                                 }
                             });
 
+                            if (this.cedula.mvpEquipo === teamName && String(this.cedula.mvpJugador) === String(p.num)) {
+                                mvps = 1;
+                            }
+
                             return {
                                 num: p.num,
                                 name: p.name,
@@ -616,7 +636,8 @@
                                 td,
                                 extra,
                                 intercepcion,
-                                sacks
+                                sacks,
+                                mvps
                             };
                         }
 
@@ -631,7 +652,8 @@
                             td: Number(pData.td || 0),
                             extra: Number(pData.extra || 0),
                             intercepcion: Number(pData.intercepcion || 0),
-                            sacks: Number(pData.sacks || 0)
+                            sacks: Number(pData.sacks || 0),
+                            mvps: Number(pData.mvps || 0)
                         };
                     });
                 },
@@ -1130,7 +1152,8 @@
                                 td: 0,
                                 extra: 0,
                                 intercepcion: 0,
-                                sacks: 0
+                                sacks: 0,
+                                mvps: 0
                             };
                             this.availableJornadas.forEach(jKey => {
                                 const list = teamJornadas[jKey] || [];
@@ -1144,6 +1167,7 @@
                                     agg.extra += Number(pData.extra || 0);
                                     agg.intercepcion += Number(pData.intercepcion || 0);
                                     agg.sacks += Number(pData.sacks || 0);
+                                    agg.mvps += Number(pData.mvps || 0);
                                 }
                             });
                             agg.calificaPlayoffs = agg.asistencias >= Number(this.minAsistenciasPlayoffs || 4);
@@ -1165,7 +1189,8 @@
                                 td: Number(pData.td || 0),
                                 extra: Number(pData.extra || 0),
                                 intercepcion: Number(pData.intercepcion || 0),
-                                sacks: Number(pData.sacks || 0)
+                                sacks: Number(pData.sacks || 0),
+                                mvps: Number(pData.mvps || 0)
                             };
                         });
                     }
@@ -1192,7 +1217,8 @@
                                     td: 0,
                                     extra: 0,
                                     intercepcion: 0,
-                                    sacks: 0
+                                    sacks: 0,
+                                    mvps: 0
                                 };
                                 
                                 Object.keys(teamObj.jornadas).forEach(jKey => {
@@ -1207,6 +1233,7 @@
                                         stats.extra += Number(pData.extra || 0);
                                         stats.intercepcion += Number(pData.intercepcion || 0);
                                         stats.sacks += Number(pData.sacks || 0);
+                                        stats.mvps += Number(pData.mvps || 0);
                                     }
                                 });
                                 stats.calificaPlayoffs = stats.asistencias >= Number(this.minAsistenciasPlayoffs || 4);
@@ -1244,6 +1271,33 @@
                         .filter(p => p.sacks > 0)
                         .sort((a, b) => b.sacks - a.sacks)
                         .slice(0, 5);
+                },
+
+                get top5ExtraPts() {
+                    return [...this.allCategoryPlayersConsolidated]
+                        .filter(p => Number(p.extra || 0) > 0)
+                        .sort((a, b) => Number(b.extra || 0) - Number(a.extra || 0))
+                        .slice(0, 5);
+                },
+
+                get top5MVPs() {
+                    return [...this.allCategoryPlayersConsolidated]
+                        .filter(p => Number(p.mvps || 0) > 0)
+                        .sort((a, b) => Number(b.mvps || 0) - Number(a.mvps || 0))
+                        .slice(0, 5);
+                },
+
+                get rosterMvpCedula() {
+                    if (!this.cedula.mvpEquipo) return [];
+                    return this.teamsData[this.selectedCategory]?.[this.cedula.mvpEquipo]?.roster || [];
+                },
+
+                getMvpPlayerLabel(match) {
+                    if (!match || !match.mvpJugador) return '';
+                    const eq = match.mvpEquipo || '';
+                    const roster = this.teamsData?.[this.selectedCategory]?.[eq]?.roster || [];
+                    const found = roster.find(p => String(p.num) === String(match.mvpJugador));
+                    return found ? `#${found.num} - ${found.name}` : `#${match.mvpJugador}`;
                 },
 
                 setSort(key) {
@@ -1471,6 +1525,8 @@
                         marcadorLocal: Number(this.cedula.marcadorLocal || 0),
                         equipoVisita: this.cedula.equipoVisita,
                         marcadorVisita: Number(this.cedula.marcadorVisita || 0),
+                        mvpEquipo: this.cedula.mvpEquipo || '',
+                        mvpJugador: this.cedula.mvpJugador || '',
                         obsReferees: this.cedula.obsReferees,
                         anotaciones: JSON.parse(JSON.stringify(this.anotacionesRegistradas)),
                         sacks: JSON.parse(JSON.stringify(this.sacksRegistrados)),
@@ -1602,7 +1658,7 @@
                     <i class="fa-solid fa-table-list"></i> Tabla General / Posiciones
                 </button>
                 <button @click="currentTab = 'mvp'" :class="currentTab === 'mvp' ? 'theme-gradient font-extrabold shadow-sm' : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200 shadow-sm'" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-2">
-                    <i class="fa-solid fa-trophy"></i> Líderes MVPs (<span x-text="selectedCategory"></span>)
+                    <i class="fa-solid fa-trophy"></i> Líderes de estadísticas (<span x-text="selectedCategory"></span>)
                 </button>
                 <button @click="currentTab = 'stats'" :class="currentTab === 'stats' ? 'theme-gradient font-extrabold shadow-sm' : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200 shadow-sm'" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-2">
                     <i class="fa-solid fa-chart-bar"></i> Estadísticas
@@ -1747,6 +1803,15 @@
                                 </div>
                             </div>
 
+                            <template x-if="match.mvpJugador">
+                                <div class="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-[11px] flex items-center justify-between gap-2">
+                                    <span class="font-bold text-amber-800 flex items-center gap-1">
+                                        <i class="fa-solid fa-award text-amber-600"></i> MVP:
+                                        <span class="text-slate-900" x-text="getMvpPlayerLabel(match)"></span>
+                                    </span>
+                                    <span class="text-[10px] font-extrabold text-amber-700 uppercase" x-text="match.mvpEquipo"></span>
+                                </div>
+                            </template>
                             <button @click="selectedMatchDetail = match" class="w-full theme-bg-soft theme-text border theme-border font-bold text-xs py-2 rounded-xl transition hover:opacity-90 flex items-center justify-center gap-1.5">
                                 <i class="fa-solid fa-receipt"></i> Ver Detalle y Cédula
                             </button>
@@ -1860,6 +1925,9 @@
                                     <th class="py-3 px-4 text-center theme-bg-soft theme-text cursor-pointer hover:opacity-80" @click="setSort('sacks')">
                                         Sacks <i class="fa-solid ml-1" :class="sortIcon('sacks')"></i>
                                     </th>
+                                    <th class="py-3 px-4 text-center bg-amber-50 text-amber-800 cursor-pointer hover:opacity-80" @click="setSort('mvps')">
+                                        MVPs <i class="fa-solid ml-1" :class="sortIcon('mvps')"></i>
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100 font-medium tabular-nums">
@@ -1891,11 +1959,12 @@
                                         <td class="py-3 px-4 text-center font-bold text-slate-800" x-text="p.extra || 0"></td>
                                         <td class="py-3 px-4 text-center font-bold text-slate-800" x-text="p.intercepcion || 0"></td>
                                         <td class="py-3 px-4 text-center font-bold text-slate-800" x-text="p.sacks || 0"></td>
+                                        <td class="py-3 px-4 text-center font-black text-amber-700" x-text="p.mvps || 0"></td>
                                     </tr>
                                 </template>
                                 <template x-if="filteredTablePlayers.length === 0">
                                     <tr>
-                                        <td colspan="9" class="py-10 px-4 text-center text-slate-400">
+                                        <td colspan="10" class="py-10 px-4 text-center text-slate-400">
                                             <i class="fa-regular fa-face-meh text-2xl mb-2 block text-slate-300"></i>
                                             <p class="text-xs font-semibold">No se encontraron jugadores con esos filtros.</p>
                                             <p class="text-[11px] mt-1">Prueba limpiando el buscador o cambiando de categoría.</p>
@@ -1909,11 +1978,11 @@
             </div>
         </div>
 
-        <!-- LÍDERES MVPs (TOP 5 CON FOTO GRANDE) -->
+        <!-- LÍDERES DE ESTADÍSTICAS (TOP 5 CON FOTO GRANDE) -->
         <div x-show="currentTab === 'mvp'" x-transition class="space-y-8">
             <div class="theme-bg-soft border theme-border p-4 rounded-2xl text-xs theme-text flex items-center gap-3 shadow-sm">
                 <i class="fa-solid fa-trophy text-2xl"></i>
-                <span>Líderes destacados (Top 5) en la categoría <strong><span x-text="selectedCategory"></span></strong>.</span>
+                <span>Líderes de estadísticas (Top 5 por categoría estadística) en <strong><span x-text="selectedCategory"></span></strong>.</span>
             </div>
 
             <!-- PASES TD (TOP 5) -->
@@ -2023,6 +2092,60 @@
                     </template>
                 </div>
             </div>
+
+            <!-- PUNTOS EXTRAS (TOP 5) -->
+            <div>
+                <h3 class="font-brand font-black text-sm uppercase theme-text mb-4 flex items-center gap-2">
+                    <i class="fa-solid fa-plus-circle"></i> Top 5 - Anotaciones de Puntos Extras
+                </h3>
+                <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+                    <template x-for="(mvp, index) in top5ExtraPts" :key="'extra-top5-' + mvp.num + mvp.team">
+                        <div class="light-card p-5 rounded-3xl border theme-border relative overflow-hidden flex flex-col items-center text-center shadow-sm hover:scale-105 transition">
+                            <span class="absolute top-3 left-3 w-7 h-7 rounded-xl theme-gradient flex items-center justify-center font-mono font-black text-white text-xs shadow" x-text="'#' + (index + 1)"></span>
+                            
+                            <div class="w-24 h-24 rounded-2xl bg-slate-200 overflow-hidden flex items-center justify-center shrink-0 border theme-border shadow-md my-2">
+                                <template x-if="mvp.photo"><img :src="mvp.photo" class="w-full h-full object-cover"></template>
+                                <template x-if="!mvp.photo"><i class="fa-solid fa-user text-slate-400 text-3xl"></i></template>
+                            </div>
+
+                            <h4 class="font-black text-sm text-slate-900 mt-2 line-clamp-1" x-text="mvp.name"></h4>
+                            <p class="text-[11px] text-slate-500 font-medium" x-text="'#' + mvp.num + ' • ' + mvp.team"></p>
+                            
+                            <div class="mt-3 pt-3 border-t border-slate-100 w-full flex items-center justify-center gap-1.5">
+                                <span class="text-2xl font-black theme-text" x-text="mvp.extra"></span>
+                                <span class="text-[10px] uppercase text-slate-400 font-bold">Pts Extra</span>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <!-- MVPs DEL JUEGO (TOP 5) -->
+            <div>
+                <h3 class="font-brand font-black text-sm uppercase text-amber-700 mb-4 flex items-center gap-2">
+                    <i class="fa-solid fa-award"></i> Top 5 - MVPs del Juego (Seleccionados por la Liga)
+                </h3>
+                <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+                    <template x-for="(mvp, index) in top5MVPs" :key="'mvp-award-top5-' + mvp.num + mvp.team">
+                        <div class="light-card p-5 rounded-3xl border border-amber-300 bg-amber-50/40 relative overflow-hidden flex flex-col items-center text-center shadow-sm hover:scale-105 transition">
+                            <span class="absolute top-3 left-3 w-7 h-7 rounded-xl bg-amber-500 flex items-center justify-center font-mono font-black text-white text-xs shadow" x-text="'#' + (index + 1)"></span>
+                            
+                            <div class="w-24 h-24 rounded-2xl bg-slate-200 overflow-hidden flex items-center justify-center shrink-0 border border-amber-300 shadow-md my-2">
+                                <template x-if="mvp.photo"><img :src="mvp.photo" class="w-full h-full object-cover"></template>
+                                <template x-if="!mvp.photo"><i class="fa-solid fa-user text-slate-400 text-3xl"></i></template>
+                            </div>
+
+                            <h4 class="font-black text-sm text-slate-900 mt-2 line-clamp-1" x-text="mvp.name"></h4>
+                            <p class="text-[11px] text-slate-500 font-medium" x-text="'#' + mvp.num + ' • ' + mvp.team"></p>
+                            
+                            <div class="mt-3 pt-3 border-t border-amber-200 w-full flex items-center justify-center gap-1.5">
+                                <span class="text-2xl font-black text-amber-700" x-text="mvp.mvps"></span>
+                                <span class="text-[10px] uppercase text-amber-800 font-bold">MVPs</span>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </div>
         </div>
         
         <!-- PESTAÑA ESTADÍSTICAS -->
@@ -2087,6 +2210,9 @@
                                     <th class="py-3 px-4 text-center theme-bg-soft theme-text cursor-pointer hover:opacity-80" @click="setSort('sacks')">
                                         Sacks <i class="fa-solid ml-1" :class="sortIcon('sacks')"></i>
                                     </th>
+                                    <th class="py-3 px-4 text-center bg-amber-50 text-amber-800 cursor-pointer hover:opacity-80" @click="setSort('mvps')">
+                                        MVPs <i class="fa-solid ml-1" :class="sortIcon('mvps')"></i>
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100 font-medium tabular-nums">
@@ -2115,11 +2241,12 @@
                                         <td class="py-3 px-4 text-center font-bold text-slate-800" x-text="p.extra || 0"></td>
                                         <td class="py-3 px-4 text-center font-bold text-slate-800" x-text="p.intercepcion || 0"></td>
                                         <td class="py-3 px-4 text-center font-bold text-slate-800" x-text="p.sacks || 0"></td>
+                                        <td class="py-3 px-4 text-center font-black text-amber-700" x-text="p.mvps || 0"></td>
                                     </tr>
                                 </template>
                                 <template x-if="filteredPlayers.length === 0">
                                     <tr>
-                                        <td colspan="9" class="py-10 px-4 text-center text-slate-400">
+                                        <td colspan="10" class="py-10 px-4 text-center text-slate-400">
                                             <i class="fa-regular fa-face-meh text-2xl mb-2 block text-slate-300"></i>
                                             <p class="text-xs font-semibold">No hay jugadores que coincidan en <strong x-text="selectedTeam"></strong>.</p>
                                         </td>
@@ -2155,6 +2282,9 @@
                                 <div class="text-slate-500">TDs: <strong class="theme-text" x-text="p.td || 0"></strong></div>
                                 <div class="text-slate-500">INTs: <strong class="theme-text" x-text="p.intercepcion || 0"></strong></div>
                                 <div class="text-slate-500">Sacks: <strong class="theme-text" x-text="p.sacks || 0"></strong></div>
+                                <div class="col-span-2 pt-1 border-t border-slate-200 text-amber-800 font-bold flex items-center justify-center gap-1">
+                                    <i class="fa-solid fa-award text-amber-600"></i> MVPs: <strong x-text="p.mvps || 0"></strong>
+                                </div>
                             </div>
                         </div>
                     </template>
@@ -2743,6 +2873,32 @@
                             </div>
                         </div>
 
+                        <!-- MVP DEL JUEGO -->
+                        <div class="bg-amber-50/70 p-4 rounded-2xl border border-amber-200 space-y-3 text-xs">
+                            <h4 class="font-brand font-extrabold text-amber-900 uppercase flex items-center gap-1.5">
+                                <i class="fa-solid fa-award text-amber-600"></i> MVP del Juego (Seleccionado por la Liga)
+                            </h4>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-[10px] text-amber-800 uppercase font-bold mb-1">Equipo del MVP</label>
+                                    <select x-model="cedula.mvpEquipo" @change="cedula.mvpJugador = ''" class="w-full bg-white border border-amber-300 rounded-xl px-3 py-2 font-bold text-slate-900 cursor-pointer">
+                                        <option value="">-- Sin MVP asignado --</option>
+                                        <template x-if="cedula.equipoLocal"><option :value="cedula.equipoLocal" x-text="cedula.equipoLocal + ' (Local)'"></option></template>
+                                        <template x-if="cedula.equipoVisita"><option :value="cedula.equipoVisita" x-text="cedula.equipoVisita + ' (Visita)'"></option></template>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[10px] text-amber-800 uppercase font-bold mb-1">Jugador MVP</label>
+                                    <select x-model="cedula.mvpJugador" class="w-full bg-white border border-amber-300 rounded-xl px-3 py-2 font-bold text-slate-900 cursor-pointer">
+                                        <option value="">-- Seleccionar Jugador --</option>
+                                        <template x-for="p in rosterMvpCedula" :key="'mvp-opt-' + p.num">
+                                            <option :value="p.num" x-text="'#' + p.num + ' - ' + p.name"></option>
+                                        </template>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- OBSERVACIONES -->
                         <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-2 text-xs">
                             <h4 class="font-brand font-extrabold text-slate-800 uppercase flex items-center gap-1.5">
@@ -3121,6 +3277,21 @@
                             </div>
                         </div>
                     </div>
+
+                    <template x-if="selectedMatchDetail.mvpJugador">
+                        <div class="bg-amber-50 border border-amber-200 p-3.5 rounded-2xl text-xs flex items-center justify-between gap-3">
+                            <div class="flex items-center gap-2.5">
+                                <div class="w-9 h-9 rounded-xl bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-700 text-base">
+                                    <i class="fa-solid fa-award"></i>
+                                </div>
+                                <div>
+                                    <span class="font-bold text-amber-800 uppercase block text-[10px]">MVP del Juego</span>
+                                    <span class="font-brand font-black text-sm text-slate-900" x-text="getMvpPlayerLabel(selectedMatchDetail)"></span>
+                                </div>
+                            </div>
+                            <span class="px-3 py-1 rounded-full bg-white border border-amber-300 text-amber-800 font-extrabold text-[11px]" x-text="selectedMatchDetail.mvpEquipo || 'Equipo'"></span>
+                        </div>
+                    </template>
 
                     <template x-if="selectedMatchDetail.obsReferees">
                         <div class="bg-slate-100 p-3 rounded-2xl text-xs space-y-1">
