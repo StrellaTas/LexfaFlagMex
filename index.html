@@ -796,42 +796,97 @@
                     return `logos/${cleanName}.png`;
                 },
 
-                handleTeamLogoUpload(event) {
+
+                async compressImageFile(file, { maxSize = 1000, quality = 0.8, preferWebp = true } = {}) {
+                    if (!file || !file.type || !file.type.startsWith('image/')) {
+                        throw new Error('Selecciona un archivo de imagen válido.');
+                    }
+                    if (file.size > 15 * 1024 * 1024) {
+                        throw new Error('La imagen supera el límite máximo de 15 MB.');
+                    }
+
+                    const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(reader.result);
+                        reader.onerror = reject;
+                        reader.readAsDataURL(blob);
+                    });
+
+                    // Si ya es pequeña (< 150 KB) y es WebP/JPEG, evitar doble compresión
+                    if (file.size < 150 * 1024 && (file.type === 'image/webp' || file.type === 'image/jpeg')) {
+                        return {
+                            blob: file,
+                            dataUrl: await blobToDataUrl(file),
+                            ext: file.type === 'image/webp' ? 'webp' : 'jpg'
+                        };
+                    }
+
+                    let sourceDrawable = null;
+                    let width = 0;
+                    let height = 0;
+                    let needsClose = false;
+
+                    if (typeof createImageBitmap === 'function') {
+                        const bitmap = await createImageBitmap(file);
+                        sourceDrawable = bitmap;
+                        width = bitmap.width;
+                        height = bitmap.height;
+                        needsClose = true;
+                    } else {
+                        const img = await new Promise((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onload = (e) => {
+                                const image = new Image();
+                                image.onload = () => resolve(image);
+                                image.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+                                image.src = e.target.result;
+                            };
+                            reader.onerror = () => reject(new Error('No se pudo leer el archivo.'));
+                            reader.readAsDataURL(file);
+                        });
+                        sourceDrawable = img;
+                        width = img.width;
+                        height = img.height;
+                    }
+
+                    const scale = Math.min(1, maxSize / Math.max(width, height));
+                    const targetW = Math.max(1, Math.round(width * scale));
+                    const targetH = Math.max(1, Math.round(height * scale));
+
+                    const canvas = document.createElement('canvas');
+                    canvas.width = targetW;
+                    canvas.height = targetH;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(sourceDrawable, 0, 0, targetW, targetH);
+                    if (needsClose && typeof sourceDrawable.close === 'function') {
+                        sourceDrawable.close();
+                    }
+
+                    const mimeType = preferWebp ? 'image/webp' : 'image/jpeg';
+                    let blob = await new Promise((resolve) => canvas.toBlob(resolve, mimeType, quality));
+                    if (!blob || (preferWebp && blob.type !== 'image/webp')) {
+                        blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+                    }
+                    if (!blob) {
+                        throw new Error('No se pudo comprimir la imagen en este navegador.');
+                    }
+
+                    return {
+                        blob,
+                        dataUrl: await blobToDataUrl(blob),
+                        ext: blob.type === 'image/webp' ? 'webp' : 'jpg'
+                    };
+                },
+
+                async handleTeamLogoUpload(event) {
                     const file = event.target.files[0];
                     if (!file) return;
-                    const reader = new FileReader();
-                    reader.onload = (e) => {
-                        const img = new Image();
-                        img.onload = () => {
-                            const MAX_SIZE = 240;
-                            let width = img.width;
-                            let height = img.height;
-                            if (width > height) {
-                                if (width > MAX_SIZE) {
-                                    height = Math.round((height * MAX_SIZE) / width);
-                                    width = MAX_SIZE;
-                                }
-                            } else {
-                                if (height > MAX_SIZE) {
-                                    width = Math.round((width * MAX_SIZE) / height);
-                                    height = MAX_SIZE;
-                                }
-                            }
-                            const canvas = document.createElement('canvas');
-                            canvas.width = width;
-                            canvas.height = height;
-                            const ctx = canvas.getContext('2d');
-                            ctx.drawImage(img, 0, 0, width, height);
-                            let dataUrl = canvas.toDataURL('image/webp', 0.85);
-                            if (!dataUrl.startsWith('data:image/webp')) {
-                                dataUrl = canvas.toDataURL('image/png');
-                            }
-                            this.newTeamLogo = dataUrl;
-                        };
-                        img.onerror = () => alert("No se pudo procesar el logo seleccionado.");
-                        img.src = e.target.result;
-                    };
-                    reader.readAsDataURL(file);
+                    try {
+                        const { dataUrl } = await this.compressImageFile(file, { maxSize: 320, quality: 0.85, preferWebp: true });
+                        this.newTeamLogo = dataUrl;
+                    } catch (err) {
+                        alert(err.message || "No se pudo procesar el logo seleccionado.");
+                    }
                 },
 
                 printCedulaPDF() {
@@ -1081,50 +1136,15 @@
                     this.newPlayerInsurancePolicy = '';
                 },
 
-                handlePlayerPhotoUpload(event) {
+                async handlePlayerPhotoUpload(event) {
                     const file = event.target.files[0];
                     if (!file) return;
-
-                    const reader = new FileReader();
-                    reader.onload = (e) => {
-                        const img = new Image();
-                        img.onload = () => {
-                            const MAX_SIZE = 320;
-                            let width = img.width;
-                            let height = img.height;
-
-                            if (width > height) {
-                                if (width > MAX_SIZE) {
-                                    height = Math.round((height * MAX_SIZE) / width);
-                                    width = MAX_SIZE;
-                                }
-                            } else {
-                                if (height > MAX_SIZE) {
-                                    width = Math.round((width * MAX_SIZE) / height);
-                                    height = MAX_SIZE;
-                                }
-                            }
-
-                            const canvas = document.createElement('canvas');
-                            canvas.width = width;
-                            canvas.height = height;
-                            const ctx = canvas.getContext('2d');
-                            ctx.drawImage(img, 0, 0, width, height);
-
-                            // Comprimir a WebP (o JPEG si el navegador no soporta WebP)
-                            let dataUrl = canvas.toDataURL('image/webp', 0.78);
-                            if (!dataUrl.startsWith('data:image/webp')) {
-                                dataUrl = canvas.toDataURL('image/jpeg', 0.78);
-                            }
-
-                            this.newPlayerPhoto = dataUrl;
-                        };
-                        img.onerror = () => {
-                            alert("No se pudo procesar la imagen seleccionada.");
-                        };
-                        img.src = e.target.result;
-                    };
-                    reader.readAsDataURL(file);
+                    try {
+                        const { dataUrl } = await this.compressImageFile(file, { maxSize: 800, quality: 0.80, preferWebp: true });
+                        this.newPlayerPhoto = dataUrl;
+                    } catch (err) {
+                        alert(err.message || "No se pudo procesar la imagen seleccionada.");
+                    }
                 },
 
                 removePlayerFromTeam(num) {
