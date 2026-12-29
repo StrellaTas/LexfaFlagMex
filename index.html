@@ -118,6 +118,37 @@
         .fa-spin-hover:hover {
             animation: spin-slow 1s linear infinite;
         }
+
+        /* ESTILOS DE IMPRESIÓN / PDF PARA CÉDULA DE JUEGO */
+        @media print {
+            body * {
+                visibility: hidden !important;
+            }
+            #cedula-printable, #cedula-printable * {
+                visibility: visible !important;
+            }
+            #cedula-printable {
+                position: absolute !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                max-height: none !important;
+                overflow: visible !important;
+                box-shadow: none !important;
+                border: none !important;
+                background: #ffffff !important;
+                padding: 16px !important;
+                margin: 0 !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            @page {
+                size: letter portrait;
+                margin: 10mm;
+            }
+        }
     </style>
 
     <script>
@@ -220,10 +251,13 @@
 
                 editingPlayerOriginalNum: null,
                 newTeamName: '',
+                newTeamLogo: '',
                 newPlayerNum: '',
                 newPlayerName: '',
                 newPlayerPos: '',
                 newPlayerPhoto: '',
+                newPlayerInsuranceType: 'Ninguno',
+                newPlayerInsurancePolicy: '',
 
                 teamsData: {
                     'Varonil': {},
@@ -730,11 +764,56 @@
                     });
                 },
 
-                getTeamLogoUrl(teamName) {
+                getTeamLogoUrl(teamName, cat = null) {
                     if (!teamName) return '';
+                    const targetCat = cat || this.selectedCategory;
+                    const storedLogo = this.teamsData?.[targetCat]?.[teamName]?.logo;
+                    if (storedLogo) return storedLogo;
                     const baseTeamName = teamName.replace(/femenil|mixto/gi, '').trim();
                     const cleanName = baseTeamName.replace(/\s+/g, '');
                     return `logos/${cleanName}.png`;
+                },
+
+                handleTeamLogoUpload(event) {
+                    const file = event.target.files[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        const img = new Image();
+                        img.onload = () => {
+                            const MAX_SIZE = 240;
+                            let width = img.width;
+                            let height = img.height;
+                            if (width > height) {
+                                if (width > MAX_SIZE) {
+                                    height = Math.round((height * MAX_SIZE) / width);
+                                    width = MAX_SIZE;
+                                }
+                            } else {
+                                if (height > MAX_SIZE) {
+                                    width = Math.round((width * MAX_SIZE) / height);
+                                    height = MAX_SIZE;
+                                }
+                            }
+                            const canvas = document.createElement('canvas');
+                            canvas.width = width;
+                            canvas.height = height;
+                            const ctx = canvas.getContext('2d');
+                            ctx.drawImage(img, 0, 0, width, height);
+                            let dataUrl = canvas.toDataURL('image/webp', 0.85);
+                            if (!dataUrl.startsWith('data:image/webp')) {
+                                dataUrl = canvas.toDataURL('image/png');
+                            }
+                            this.newTeamLogo = dataUrl;
+                        };
+                        img.onerror = () => alert("No se pudo procesar el logo seleccionado.");
+                        img.src = e.target.result;
+                    };
+                    reader.readAsDataURL(file);
+                },
+
+                printCedulaPDF() {
+                    window.print();
                 },
 
                 getLogoKey(cat, teamName) {
@@ -874,10 +953,23 @@
                     if (!this.teamsData[this.selectedCategory]) {
                         this.teamsData[this.selectedCategory] = {};
                     }
-                    this.teamsData[this.selectedCategory][name] = { roster: [], jornadas: {} };
+                    this.teamsData[this.selectedCategory][name] = {
+                        logo: this.newTeamLogo || '',
+                        roster: [],
+                        jornadas: {}
+                    };
+                    const logoKey = this.getLogoKey(this.selectedCategory, name);
+                    if (this.brokenLogos[logoKey]) {
+                        const copy = { ...this.brokenLogos };
+                        delete copy[logoKey];
+                        this.brokenLogos = copy;
+                    }
 
                     this.selectedTeam = name;
                     this.newTeamName = '';
+                    this.newTeamLogo = '';
+                    const logoInput = document.getElementById('new-team-logo-input');
+                    if (logoInput) logoInput.value = '';
                     this.saveToFirebase(true);
                 },
 
@@ -920,6 +1012,8 @@
                             roster[index].name = this.newPlayerName;
                             roster[index].pos = this.newPlayerPos || 'Jugador';
                             roster[index].photo = this.newPlayerPhoto || '';
+                            roster[index].insuranceType = this.newPlayerInsuranceType || 'Ninguno';
+                            roster[index].insurancePolicy = this.newPlayerInsuranceType === 'Ninguno' ? '' : (this.newPlayerInsurancePolicy || '').trim();
                         }
                         this.cancelEditPlayer();
                     } else {
@@ -930,12 +1024,16 @@
                             num: String(this.newPlayerNum), 
                             name: this.newPlayerName, 
                             pos: this.newPlayerPos || 'Jugador',
-                            photo: this.newPlayerPhoto || ''
+                            photo: this.newPlayerPhoto || '',
+                            insuranceType: this.newPlayerInsuranceType || 'Ninguno',
+                            insurancePolicy: this.newPlayerInsuranceType === 'Ninguno' ? '' : (this.newPlayerInsurancePolicy || '').trim()
                         });
                         this.newPlayerNum = ''; 
                         this.newPlayerName = ''; 
                         this.newPlayerPos = '';
                         this.newPlayerPhoto = '';
+                        this.newPlayerInsuranceType = 'Ninguno';
+                        this.newPlayerInsurancePolicy = '';
                     }
                     this.saveToFirebase(true);
                 },
@@ -947,6 +1045,8 @@
                     this.newPlayerName = p.name;
                     this.newPlayerPos = p.pos;
                     this.newPlayerPhoto = p.photo || '';
+                    this.newPlayerInsuranceType = p.insuranceType || 'Ninguno';
+                    this.newPlayerInsurancePolicy = p.insurancePolicy || '';
                 },
 
                 cancelEditPlayer() {
@@ -955,6 +1055,8 @@
                     this.newPlayerName = '';
                     this.newPlayerPos = '';
                     this.newPlayerPhoto = '';
+                    this.newPlayerInsuranceType = 'Ninguno';
+                    this.newPlayerInsurancePolicy = '';
                 },
 
                 handlePlayerPhotoUpload(event) {
@@ -1556,7 +1658,7 @@
                                 
                                 <div class="w-20 h-20 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center p-2 mb-3 relative overflow-hidden group-hover:border-slate-300 shadow-sm">
                                     <template x-if="!isLogoBroken(cat, team)">
-                                        <img :src="getTeamLogoUrl(team)" 
+                                        <img :src="getTeamLogoUrl(team, cat)" 
                                              :alt="team" 
                                              class="max-w-full max-h-full object-contain"
                                              @error="markLogoBroken(cat, team)">
@@ -2687,7 +2789,15 @@
                                        x-model="newTeamName"
                                        @keyup.enter="addNewTeam()"
                                        placeholder="Nombre del nuevo equipo..."
-                                       class="bg-slate-800 border border-slate-600 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-white w-full sm:w-56">
+                                       class="bg-slate-800 border border-slate-600 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-white w-full sm:w-48">
+                                <label class="bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-xl px-3 py-2 text-xs text-slate-200 cursor-pointer flex items-center gap-1.5 shrink-0 transition" title="Cargar logo del equipo">
+                                    <i class="fa-solid fa-image theme-text"></i>
+                                    <span x-text="newTeamLogo ? 'Logo listo' : 'Logo'"></span>
+                                    <input id="new-team-logo-input" type="file" accept="image/*" @change="handleTeamLogoUpload" class="hidden">
+                                </label>
+                                <template x-if="newTeamLogo">
+                                    <img :src="newTeamLogo" class="w-8 h-8 rounded-lg object-contain bg-white border border-slate-500 p-0.5 shrink-0" alt="Vista previa logo">
+                                </template>
                                 <button type="button"
                                         @click="addNewTeam()"
                                         class="theme-gradient text-white font-extrabold text-xs px-4 py-2 rounded-xl shadow hover:scale-105 transition flex items-center gap-1.5 shrink-0">
@@ -2728,8 +2838,20 @@
                                     <input type="text" x-model="newPlayerPos" placeholder="Ej. QB / WR" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 font-bold text-slate-900">
                                 </div>
                                 <div class="sm:col-span-3">
-                                    <label class="block text-[10px] text-slate-500 uppercase font-bold mb-1">Foto (Subir archivo o URL)</label>
+                                    <label class="block text-[10px] text-slate-500 uppercase font-bold mb-1">Foto (Subir archivo)</label>
                                     <input type="file" @change="handlePlayerPhotoUpload" accept="image/*" class="w-full bg-white border border-slate-300 rounded-xl px-2 py-1 text-[10px] text-slate-700 cursor-pointer">
+                                </div>
+                                <div class="sm:col-span-3">
+                                    <label class="block text-[10px] text-slate-500 uppercase font-bold mb-1">Seguro Médico</label>
+                                    <select x-model="newPlayerInsuranceType" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 font-bold text-slate-900 cursor-pointer">
+                                        <option value="Ninguno">Sin seguro / No especificado</option>
+                                        <option value="Seguro Social">Seguro Social (IMSS / ISSSTE)</option>
+                                        <option value="SGMM">SGMM (Gastos Médicos Mayores)</option>
+                                    </select>
+                                </div>
+                                <div class="sm:col-span-5" x-show="newPlayerInsuranceType !== 'Ninguno'">
+                                    <label class="block text-[10px] text-slate-500 uppercase font-bold mb-1" x-text="newPlayerInsuranceType === 'SGMM' ? 'Número de Póliza / Aseguradora SGMM' : 'NSS / Número de Afiliación Seguro Social'"></label>
+                                    <input type="text" x-model="newPlayerInsurancePolicy" :placeholder="newPlayerInsuranceType === 'SGMM' ? 'Ej. AXA-123456789' : 'Ej. 1234-56-7890-1'" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 font-bold text-slate-900">
                                 </div>
                             </div>
 
@@ -2760,6 +2882,7 @@
                                             <th class="py-3 px-4 text-center w-20">Foto / #</th>
                                             <th class="py-3 px-4 text-left">Nombre Completo del Jugador</th>
                                             <th class="py-3 px-4 text-left">Posición</th>
+                                            <th class="py-3 px-4 text-left">Seguro / Póliza</th>
                                             <th class="py-3 px-4 text-center w-28">Acciones</th>
                                         </tr>
                                     </thead>
@@ -2775,6 +2898,19 @@
                                                 </td>
                                                 <td class="py-3 px-4 font-bold text-slate-900" x-text="p.name"></td>
                                                 <td class="py-3 px-4 text-slate-500 font-medium" x-text="p.pos"></td>
+                                                <td class="py-3 px-4 text-xs">
+                                                    <template x-if="p.insuranceType && p.insuranceType !== 'Ninguno'">
+                                                        <div>
+                                                            <span :class="p.insuranceType === 'SGMM' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'"
+                                                                  class="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border"
+                                                                  x-text="p.insuranceType"></span>
+                                                            <span class="block text-[10px] text-slate-500 font-mono mt-0.5" x-text="p.insurancePolicy || 'Sin póliza'"></span>
+                                                        </div>
+                                                    </template>
+                                                    <template x-if="!p.insuranceType || p.insuranceType === 'Ninguno'">
+                                                        <span class="text-slate-400 italic text-[10px]">No registrado</span>
+                                                    </template>
+                                                </td>
                                                 <td class="py-3 px-4 text-center space-x-1">
                                                     <button @click="editPlayerInTeam(p)" class="text-blue-600 hover:text-blue-500 p-1.5 rounded-lg transition bg-blue-50 border border-blue-200" title="Editar jugador">
                                                         <i class="fa-solid fa-pen"></i>
@@ -2869,10 +3005,15 @@
 
     <!-- MODAL DE DETALLE DE CÉDULA -->
     <div x-show="selectedMatchDetail" x-transition class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm" @click.self="selectedMatchDetail = null" x-cloak>
-        <div class="light-card rounded-3xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 relative border theme-border shadow-2xl space-y-6" @click.stop>
-            <button @click="selectedMatchDetail = null" class="absolute top-4 right-4 text-slate-400 hover:text-slate-700 text-lg w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center border border-slate-200 transition">
-                <i class="fa-solid fa-xmark"></i>
-            </button>
+        <div id="cedula-printable" class="light-card rounded-3xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 relative border theme-border shadow-2xl space-y-6" @click.stop>
+            <div class="no-print absolute top-4 right-4 flex items-center gap-2">
+                <button @click="printCedulaPDF()" class="theme-gradient text-white text-xs font-extrabold px-3 py-1.5 rounded-xl shadow hover:opacity-90 transition flex items-center gap-1.5" title="Imprimir o guardar cédula como PDF">
+                    <i class="fa-solid fa-file-pdf"></i> Imprimir PDF
+                </button>
+                <button @click="selectedMatchDetail = null" class="text-slate-400 hover:text-slate-700 text-lg w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center border border-slate-200 transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
 
             <template x-if="selectedMatchDetail">
                 <div class="space-y-6">
