@@ -168,6 +168,14 @@
                     'Femenil': [],
                     'Mixto': []
                 },
+                groupFilter: 'ALL',
+                teamGroupsByCategory: {
+                    'Varonil': { 'Grupo A': [], 'Grupo B': [] },
+                    'Femenil': { 'Grupo A': [], 'Grupo B': [] },
+                    'Mixto': { 'Grupo A': [], 'Grupo B': [] }
+                },
+                newGroupTeamName: '',
+                newGroupTarget: 'Grupo A',
 
                 selectedTeam: '',
                 selectedJornada: 'global',
@@ -784,6 +792,66 @@
                         if (b.dif !== a.dif) return b.dif - a.dif;
                         return b.pf - a.pf;
                     });
+                },
+
+                getTeamGroup(teamName, cat = null) {
+                    const targetCat = cat || this.selectedCategory;
+                    const catGroups = this.teamGroupsByCategory?.[targetCat] || {};
+                    if (Array.isArray(catGroups['Grupo A']) && catGroups['Grupo A'].includes(teamName)) return 'Grupo A';
+                    if (Array.isArray(catGroups['Grupo B']) && catGroups['Grupo B'].includes(teamName)) return 'Grupo B';
+                    return 'Sin asignar';
+                },
+
+                getStandingsByGroup(groupName) {
+                    return this.standingsTable.filter(row => this.getTeamGroup(row.team) === groupName);
+                },
+
+                get unassignedTeamsInCategory() {
+                    const teams = this.teamsByCategory?.[this.selectedCategory] || [];
+                    return teams.filter(t => this.getTeamGroup(t) === 'Sin asignar');
+                },
+
+                setTeamGroup(teamName, groupName, persist = true) {
+                    if (persist && !this.isLoggedIn) { this.showLoginModal = true; return; }
+                    const cat = this.selectedCategory;
+                    if (!this.teamGroupsByCategory[cat]) {
+                        this.teamGroupsByCategory[cat] = { 'Grupo A': [], 'Grupo B': [] };
+                    }
+                    const gA = (this.teamGroupsByCategory[cat]['Grupo A'] || []).filter(t => t !== teamName);
+                    const gB = (this.teamGroupsByCategory[cat]['Grupo B'] || []).filter(t => t !== teamName);
+
+                    if (groupName === 'Grupo A') gA.push(teamName);
+                    else if (groupName === 'Grupo B') gB.push(teamName);
+
+                    this.teamGroupsByCategory[cat] = { 'Grupo A': gA, 'Grupo B': gB };
+                    if (persist) this.saveToFirebase(true);
+                },
+
+                syncTeamGroupsFromCloud(cloudGroups) {
+                    const normalized = {
+                        'Varonil': { 'Grupo A': [], 'Grupo B': [] },
+                        'Femenil': { 'Grupo A': [], 'Grupo B': [] },
+                        'Mixto': { 'Grupo A': [], 'Grupo B': [] }
+                    };
+
+                    const seen = new Set();
+                    this.categories.forEach(cat => {
+                        const validTeams = new Set(this.teamsByCategory?.[cat] || []);
+                        ['Grupo A', 'Grupo B'].forEach(gKey => {
+                            const raw = cloudGroups?.[cat]?.[gKey];
+                            const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.values(raw) : []);
+                            list.forEach(t => {
+                                const clean = String(t || '').trim();
+                                const key = `${cat}::${clean.toLowerCase()}`;
+                                if (clean && validTeams.has(clean) && !seen.has(key)) {
+                                    normalized[cat][gKey].push(clean);
+                                    seen.add(key);
+                                }
+                            });
+                        });
+                    });
+
+                    this.teamGroupsByCategory = normalized;
                 },
 
                 getTeamLogoUrl(teamName, cat = null) {
@@ -1440,6 +1508,7 @@
                                     this.matchesHistory = data.matchesHistory;
                                 }
                                 this.syncTeamsByCategoryFromCloud(data.teamsByCategory);
+                                this.syncTeamGroupsFromCloud(data.teamGroupsByCategory);
                                 if (data.matchesHistory) {
                                     this.categories.forEach(cat => this.rebuildStatsFromMatches(cat));
                                 }
@@ -1491,6 +1560,7 @@
                             minAsistenciasPlayoffs: payloadConfig.playoffMinGames,
                             teamsData: this.teamsData,
                             teamsByCategory: this.teamsByCategory,
+                            teamGroupsByCategory: this.teamGroupsByCategory,
                             matchesHistory: this.matchesHistory
                         }).then(() => {
                             if (showToast) {
@@ -1582,6 +1652,7 @@
                             minAsistenciasPlayoffs: payloadConfig.playoffMinGames,
                             teamsData: this.teamsData,
                             teamsByCategory: this.teamsByCategory,
+                            teamGroupsByCategory: this.teamGroupsByCategory,
                             matchesHistory: this.matchesHistory
                         }).then(() => {
                             this.markCedulaAsSaved();
@@ -1865,45 +1936,110 @@
                 </button>
             </div>
 
-            <div x-show="tableSubTab === 'teams'" class="light-card rounded-2xl overflow-hidden shadow-sm theme-border">
-                <div class="bg-slate-900 text-white px-4 py-3 flex items-center justify-between">
-                    <span class="font-brand font-black text-xs uppercase tracking-wider">TABLA GENERAL DE POSICIONES — CATEGORÍA <span x-text="selectedCategory"></span></span>
-                    <span class="text-[10px] text-slate-400">Calculada en tiempo real</span>
+            <div x-show="tableSubTab === 'teams'" class="space-y-5">
+                <div class="flex items-center justify-between flex-wrap gap-2 bg-white border border-slate-200 rounded-2xl px-4 py-2.5 shadow-sm">
+                    <span class="text-xs font-bold text-slate-600">Vista de tabla — <span class="theme-text" x-text="selectedCategory"></span>:</span>
+                    <div class="flex items-center gap-1.5">
+                        <button @click="groupFilter = 'ALL'" :class="groupFilter === 'ALL' ? 'theme-gradient text-white font-extrabold' : 'bg-slate-100 text-slate-600 hover:text-slate-900'" class="px-3 py-1.5 rounded-xl text-xs transition">Grupos A y B</button>
+                        <button @click="groupFilter = 'Grupo A'" :class="groupFilter === 'Grupo A' ? 'theme-gradient text-white font-extrabold' : 'bg-slate-100 text-slate-600 hover:text-slate-900'" class="px-3 py-1.5 rounded-xl text-xs transition">Grupo A</button>
+                        <button @click="groupFilter = 'Grupo B'" :class="groupFilter === 'Grupo B' ? 'theme-gradient text-white font-extrabold' : 'bg-slate-100 text-slate-600 hover:text-slate-900'" class="px-3 py-1.5 rounded-xl text-xs transition">Grupo B</button>
+                        <button @click="groupFilter = 'GENERAL'" :class="groupFilter === 'GENERAL' ? 'theme-gradient text-white font-extrabold' : 'bg-slate-100 text-slate-600 hover:text-slate-900'" class="px-3 py-1.5 rounded-xl text-xs transition">Tabla General</button>
+                    </div>
                 </div>
-                <div class="overflow-x-auto">
-                    <table class="w-full text-xs text-left text-slate-700">
-                        <thead>
-                            <tr class="bg-slate-100 text-slate-600 text-[10px] uppercase border-b border-slate-200 font-bold text-center">
-                                <th class="py-3 px-4 text-left">Pos</th>
-                                <th class="py-3 px-4 text-left">Equipo</th>
-                                <th class="py-3 px-2">JJ</th>
-                                <th class="py-3 px-2">JG</th>
-                                <th class="py-3 px-2">JP</th>
-                                <th class="py-3 px-2">JE</th>
-                                <th class="py-3 px-2 font-bold theme-text">PF</th>
-                                <th class="py-3 px-2 font-bold text-red-600">PC</th>
-                                <th class="py-3 px-2 font-bold">DIF</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-100 font-medium">
-                            <template x-for="(st, index) in standingsTable" :key="st.team">
-                                <tr class="hover:bg-slate-50 transition text-center">
-                                    <td class="py-3 px-4 font-black text-slate-900 text-left" x-text="index + 1"></td>
-                                    <td class="py-3 px-4 font-extrabold text-slate-900 text-left flex items-center gap-2">
-                                        <img :src="getTeamLogoUrl(st.team)" class="w-6 h-6 object-contain" onerror="this.style.display='none'">
-                                        <span x-text="st.team"></span>
-                                    </td>
-                                    <td class="py-3 px-2 font-bold text-slate-800" x-text="st.jj"></td>
-                                    <td class="py-3 px-2 font-bold text-green-600" x-text="st.jg"></td>
-                                    <td class="py-3 px-2 font-bold text-red-500" x-text="st.jp"></td>
-                                    <td class="py-3 px-2 font-bold text-slate-500" x-text="st.je"></td>
-                                    <td class="py-3 px-2 font-black theme-text" x-text="st.pf"></td>
-                                    <td class="py-3 px-2 font-black text-red-600" x-text="st.pc"></td>
-                                    <td class="py-3 px-2 font-bold" :class="st.dif >= 0 ? 'text-green-600' : 'text-red-500'" x-text="(st.dif > 0 ? '+' : '') + st.dif"></td>
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-5" x-show="groupFilter === 'ALL' || groupFilter === 'Grupo A' || groupFilter === 'Grupo B'">
+                    <template x-for="gName in (groupFilter === 'ALL' ? ['Grupo A', 'Grupo B'] : [groupFilter])" :key="'grp-tbl-' + gName">
+                        <div class="light-card rounded-2xl overflow-hidden shadow-sm theme-border">
+                            <div class="bg-slate-900 text-white px-4 py-3 flex items-center justify-between">
+                                <span class="font-brand font-black text-xs uppercase tracking-wider" x-text="gName + ' — ' + selectedCategory"></span>
+                                <span class="text-[10px] text-slate-400" x-text="getStandingsByGroup(gName).length + ' equipos'"></span>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-xs text-left text-slate-700">
+                                    <thead>
+                                        <tr class="bg-slate-100 text-slate-600 text-[10px] uppercase border-b border-slate-200 font-bold text-center">
+                                            <th class="py-2.5 px-3 text-left">Pos</th>
+                                            <th class="py-2.5 px-3 text-left">Equipo</th>
+                                            <th class="py-2.5 px-2">JJ</th>
+                                            <th class="py-2.5 px-2">JG</th>
+                                            <th class="py-2.5 px-2">JP</th>
+                                            <th class="py-2.5 px-2">JE</th>
+                                            <th class="py-2.5 px-2 font-bold theme-text">PF</th>
+                                            <th class="py-2.5 px-2 font-bold text-red-600">PC</th>
+                                            <th class="py-2.5 px-2 font-bold">DIF</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100 font-medium">
+                                        <template x-for="(st, index) in getStandingsByGroup(gName)" :key="gName + '-' + st.team">
+                                            <tr class="hover:bg-slate-50 transition text-center">
+                                                <td class="py-2.5 px-3 font-black text-slate-900 text-left" x-text="index + 1"></td>
+                                                <td class="py-2.5 px-3 font-extrabold text-slate-900 text-left flex items-center gap-2">
+                                                    <img :src="getTeamLogoUrl(st.team)" class="w-5 h-5 object-contain" onerror="this.style.display='none'">
+                                                    <span x-text="st.team"></span>
+                                                </td>
+                                                <td class="py-2.5 px-2 font-bold text-slate-800" x-text="st.jj"></td>
+                                                <td class="py-2.5 px-2 font-bold text-green-600" x-text="st.jg"></td>
+                                                <td class="py-2.5 px-2 font-bold text-red-500" x-text="st.jp"></td>
+                                                <td class="py-2.5 px-2 font-bold text-slate-500" x-text="st.je"></td>
+                                                <td class="py-2.5 px-2 font-black theme-text" x-text="st.pf"></td>
+                                                <td class="py-2.5 px-2 font-black text-red-600" x-text="st.pc"></td>
+                                                <td class="py-2.5 px-2 font-bold" :class="st.dif >= 0 ? 'text-green-600' : 'text-red-500'" x-text="(st.dif > 0 ? '+' : '') + st.dif"></td>
+                                            </tr>
+                                        </template>
+                                        <template x-if="getStandingsByGroup(gName).length === 0">
+                                            <tr><td colspan="9" class="py-6 text-center text-slate-400 italic">Sin equipos asignados a <span x-text="gName"></span>.</td></tr>
+                                        </template>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+
+                <div x-show="groupFilter === 'GENERAL' || unassignedTeamsInCategory.length > 0" class="light-card rounded-2xl overflow-hidden shadow-sm theme-border">
+                    <div class="bg-slate-900 text-white px-4 py-3 flex items-center justify-between">
+                        <span class="font-brand font-black text-xs uppercase tracking-wider">TABLA GENERAL DE POSICIONES — CATEGORÍA <span x-text="selectedCategory"></span></span>
+                        <span class="text-[10px] text-slate-400">Calculada en tiempo real</span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-xs text-left text-slate-700">
+                            <thead>
+                                <tr class="bg-slate-100 text-slate-600 text-[10px] uppercase border-b border-slate-200 font-bold text-center">
+                                    <th class="py-3 px-4 text-left">Pos</th>
+                                    <th class="py-3 px-4 text-left">Equipo</th>
+                                    <th class="py-3 px-3 text-center">Grupo</th>
+                                    <th class="py-3 px-2">JJ</th>
+                                    <th class="py-3 px-2">JG</th>
+                                    <th class="py-3 px-2">JP</th>
+                                    <th class="py-3 px-2">JE</th>
+                                    <th class="py-3 px-2 font-bold theme-text">PF</th>
+                                    <th class="py-3 px-2 font-bold text-red-600">PC</th>
+                                    <th class="py-3 px-2 font-bold">DIF</th>
                                 </tr>
-                            </template>
-                        </tbody>
-                    </table>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100 font-medium">
+                                <template x-for="(st, index) in standingsTable" :key="'gen-' + st.team">
+                                    <tr class="hover:bg-slate-50 transition text-center">
+                                        <td class="py-3 px-4 font-black text-slate-900 text-left" x-text="index + 1"></td>
+                                        <td class="py-3 px-4 font-extrabold text-slate-900 text-left flex items-center gap-2">
+                                            <img :src="getTeamLogoUrl(st.team)" class="w-6 h-6 object-contain" onerror="this.style.display='none'">
+                                            <span x-text="st.team"></span>
+                                        </td>
+                                        <td class="py-3 px-3 text-center">
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200" x-text="getTeamGroup(st.team)"></span>
+                                        </td>
+                                        <td class="py-3 px-2 font-bold text-slate-800" x-text="st.jj"></td>
+                                        <td class="py-3 px-2 font-bold text-green-600" x-text="st.jg"></td>
+                                        <td class="py-3 px-2 font-bold text-red-500" x-text="st.jp"></td>
+                                        <td class="py-3 px-2 font-bold text-slate-500" x-text="st.je"></td>
+                                        <td class="py-3 px-2 font-black theme-text" x-text="st.pf"></td>
+                                        <td class="py-3 px-2 font-black text-red-600" x-text="st.pc"></td>
+                                        <td class="py-3 px-2 font-bold" :class="st.dif >= 0 ? 'text-green-600' : 'text-red-500'" x-text="(st.dif > 0 ? '+' : '') + st.dif"></td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
 
@@ -2985,6 +3121,56 @@
                                         class="bg-red-600 hover:bg-red-500 text-white font-bold text-xs px-3 py-2 rounded-xl transition flex items-center gap-1 shrink-0"
                                         title="Eliminar equipo seleccionado">
                                     <i class="fa-solid fa-trash-can"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- ASIGNACIÓN DE GRUPOS (SOLO ADMIN) -->
+                        <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3" x-show="isLoggedIn">
+                            <div class="flex items-center justify-between flex-wrap gap-2">
+                                <h4 class="font-brand font-black text-xs uppercase text-slate-800 flex items-center gap-2">
+                                    <i class="fa-solid fa-layer-group theme-text"></i> División de Tabla General por Grupos (<span x-text="selectedCategory"></span>)
+                                </h4>
+                                <span class="text-[10px] font-bold text-slate-500">Acción exclusiva de Admin • Sincronizada en Firebase</span>
+                            </div>
+
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                <template x-for="gName in ['Grupo A', 'Grupo B']" :key="'adm-grp-' + gName">
+                                    <div class="bg-white rounded-xl border border-slate-200 p-3 space-y-2">
+                                        <div class="flex items-center justify-between">
+                                            <span class="font-brand font-extrabold text-xs text-slate-900" x-text="gName"></span>
+                                            <span class="text-[10px] font-bold text-slate-400" x-text="(teamGroupsByCategory[selectedCategory]?.[gName]?.length || 0) + ' equipos'"></span>
+                                        </div>
+                                        <div class="flex flex-wrap gap-1.5 min-h-[34px]">
+                                            <template x-for="t in (teamGroupsByCategory[selectedCategory]?.[gName] || [])" :key="gName + '-chip-' + t">
+                                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-bold text-slate-800">
+                                                    <span x-text="t"></span>
+                                                    <button type="button" @click="setTeamGroup(t, 'Sin asignar')" class="text-slate-400 hover:text-red-600" title="Quitar del grupo">
+                                                        <i class="fa-solid fa-xmark text-[10px]"></i>
+                                                    </button>
+                                                </span>
+                                            </template>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-2 pt-1 text-xs">
+                                <select x-model="newGroupTeamName" class="bg-white border border-slate-300 rounded-xl px-3 py-1.5 font-bold text-slate-900">
+                                    <option value="">-- Seleccionar equipo --</option>
+                                    <template x-for="t in currentTeams" :key="'grp-sel-' + t">
+                                        <option :value="t" x-text="t + ' (' + getTeamGroup(t) + ')'"></option>
+                                    </template>
+                                </select>
+                                <select x-model="newGroupTarget" class="bg-white border border-slate-300 rounded-xl px-3 py-1.5 font-bold text-slate-900">
+                                    <option value="Grupo A">Grupo A</option>
+                                    <option value="Grupo B">Grupo B</option>
+                                    <option value="Sin asignar">Sin asignar</option>
+                                </select>
+                                <button type="button"
+                                        @click="if(newGroupTeamName) { setTeamGroup(newGroupTeamName, newGroupTarget); newGroupTeamName = ''; }"
+                                        class="theme-gradient text-white font-extrabold text-xs px-4 py-1.5 rounded-xl shadow hover:opacity-95 transition">
+                                    Asignar Grupo
                                 </button>
                             </div>
                         </div>
